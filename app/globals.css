@@ -579,3 +579,20 @@ body.dragging [data-drop-date], body.dragging [data-drop-project] { transition: 
 .plan-remove { border: 0; background: none; color: var(--ink-3); font-size: 17px; cursor: pointer; padding: 0 2px; line-height: 1; }
 .plan-remove:hover { color: var(--accent); }
 .plan .legend-note { padding: 10px 12px; margin: 0; border-top: 1px solid var(--line-2); }
+
+/* Quick tasks typed straight into an hour */
+.plan-slot { min-height: 58px; }
+.plan-quick-area {
+  flex: 1; min-height: 34px; width: 100%; border: 1px dashed transparent; border-radius: 7px; background: none;
+  font: 12px var(--font); color: transparent; text-align: left; padding: 0 8px; cursor: text;
+}
+.plan-quick-area.compact { min-height: 22px; flex: 0 0 auto; }
+.plan-row:hover .plan-quick-area { border-color: var(--line); color: #b9b6af; }
+body.dragging .plan-quick-area { color: transparent; border-color: transparent; }
+.plan-quick-edit input, .plan-quick-input {
+  width: 100%; font: 13px var(--font); padding: 7px 10px; border-radius: 7px; border: 1px solid #c9cfdb; outline: 2px solid #e3e8f1; color: var(--ink);
+}
+.plan-quick-input { padding: 4px 8px; }
+.plan-block.quick { --c: #8c919c; background: #fff; border-style: dashed; border-left-style: solid; }
+.plan-block.quick .check { flex: none; transform: none; }
+.plan-block.quick.done .check { background: #d9d5cc; }

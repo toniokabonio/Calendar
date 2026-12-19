@@ -74,6 +74,14 @@ export async function planAddAction(date: string, hour: number, taskId: string) 
   return guard(() => store.addPlanBlock(date, hour, taskId));
 }
 
+export async function planQuickAddAction(date: string, hour: number, text: string) {
+  return guard(() => store.addQuickBlock(date, hour, text));
+}
+
+export async function planQuickUpdateAction(id: string, change: { text?: string; done?: boolean }) {
+  return guard(() => store.updateQuickBlock(id, change));
+}
+
 export async function planMoveAction(id: string, date: string, hour: number) {
   return guard(() => store.movePlanBlock(id, date, hour));
 }

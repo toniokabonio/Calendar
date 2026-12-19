@@ -298,7 +298,8 @@ export interface PlanBlock {
   id: string;
   date: string;
   hour: number;
-  taskId: string;
+  /** null for a quick task that only lives in the Hourly builder */
+  taskId: string | null;
   logged: boolean;
   title: string;
   clientId: string;
@@ -314,11 +315,14 @@ export async function getPlan(date: string): Promise<{ blocks: PlanBlock[]; logg
   const clientName = new Map(doc.clients.map((c) => [c.id, c.name]));
   const tasks = new Map(doc.tasks.map((t) => [t.id, t]));
   const loggedByTask: Record<string, number> = {};
-  for (const b of doc.plan ?? []) if (b.logged) loggedByTask[b.taskId] = (loggedByTask[b.taskId] ?? 0) + 1;
+  for (const b of doc.plan ?? []) if (b.logged && b.taskId) loggedByTask[b.taskId] = (loggedByTask[b.taskId] ?? 0) + 1;
   const blocks = (doc.plan ?? [])
-    .filter((b) => b.date === date && tasks.has(b.taskId))
+    .filter((b) => b.date === date && (b.taskId === null || tasks.has(b.taskId)))
     .sort((a, b) => a.hour - b.hour || a.createdAt.localeCompare(b.createdAt))
     .map((b) => {
+      if (!b.taskId) {
+        return { id: b.id, date: b.date, hour: b.hour, taskId: null, logged: false, title: b.text ?? '', clientId: '', projectName: '', done: !!b.done, flagged: false };
+      }
       const t = tasks.get(b.taskId)!;
       return {
         id: b.id,
@@ -345,6 +349,28 @@ export async function addPlanBlock(date: string, hour: number, taskId: string): 
     const id = newId('h');
     (doc.plan ??= []).push({ id, date, hour, taskId, createdAt: new Date().toISOString() });
     return id;
+  });
+}
+
+export async function addQuickBlock(date: string, hour: number, text: string): Promise<string> {
+  if (!validHour(hour)) throw new Error('That hour is outside the day');
+  if (!text.trim()) throw new Error('Type something first');
+  return mutate((doc) => {
+    const id = newId('h');
+    (doc.plan ??= []).push({ id, date, hour, taskId: null, text: text.trim(), createdAt: new Date().toISOString() });
+    return id;
+  });
+}
+
+export async function updateQuickBlock(id: string, change: { text?: string; done?: boolean }): Promise<void> {
+  await mutate((doc) => {
+    const b = doc.plan?.find((x) => x.id === id && x.taskId === null);
+    if (!b) throw new Error('That quick task no longer exists');
+    if (change.text !== undefined) {
+      if (!change.text.trim()) throw new Error('Type something first');
+      b.text = change.text.trim();
+    }
+    if (change.done !== undefined) b.done = change.done;
   });
 }
 
@@ -377,6 +403,7 @@ export async function logPlanBlock(id: string, logged: boolean): Promise<void> {
   await mutate((doc) => {
     const b = doc.plan?.find((x) => x.id === id);
     if (!b) throw new Error('That block no longer exists');
+    if (!b.taskId) throw new Error('Quick tasks have no notes to log to');
     const t = findTask(doc, b.taskId);
     if (logged && !b.logged) {
       const [y, m, d] = b.date.split('-').map(Number);

@@ -33,7 +33,18 @@ export interface TaskRec {
 export interface CommentRec { id: string; taskId: string; body: string; postedAt: string; todoistId?: string }
 
 /** One hour of the day you planned to spend on a task (Hourly builder). */
-export interface PlanRec { id: string; date: string; hour: number; taskId: string; logged?: boolean; logLine?: string; createdAt: string }
+export interface PlanRec {
+  id: string;
+  date: string;
+  hour: number;
+  /** null for a quick task typed straight into the hour; it lives only here */
+  taskId: string | null;
+  text?: string;
+  done?: boolean;
+  logged?: boolean;
+  logLine?: string;
+  createdAt: string;
+}
 
 export interface Doc {
   version: 1;

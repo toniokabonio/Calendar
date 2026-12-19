@@ -449,10 +449,11 @@ export function PlannerUI({
         card.classList.add('reordering');
         return;
       }
-      const t = (e.target as Element).closest('[data-task-id][draggable="true"]');
+      const t = (e.target as Element).closest('[data-task-id][draggable="true"], [data-plan-id][draggable="true"]');
       if (!t) return;
-      dragId = t.getAttribute('data-task-id');
       planId = t.getAttribute('data-plan-id');
+      // Quick tasks in the Hourly builder have no task behind them.
+      dragId = t.getAttribute('data-task-id') ?? `quick:${planId}`;
       e.dataTransfer?.setData('text/plain', dragId ?? '');
       if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
       document.body.classList.add('dragging');
@@ -470,6 +471,7 @@ export function PlannerUI({
       const zone = zoneOf(e.target as Element);
       if (!zone) return;
       if (zone.dataset.dropUnplan && !planId) return;
+      if (dragId.startsWith('quick:') && !zone.dataset.dropHour && !zone.dataset.dropUnplan) return;
       e.preventDefault();
       document.querySelectorAll('.drop-hover').forEach((n) => n !== zone && n.classList.remove('drop-hover'));
       zone.classList.add('drop-hover');
@@ -522,7 +524,7 @@ export function PlannerUI({
       const id = dragId;
       const zone = zoneOf(e.target as Element);
       onDragEnd();
-      if (!id || !zone) return;
+      if (!id || !zone || id.startsWith('quick:')) return;
       e.preventDefault();
       let fields: Parameters<typeof updateTaskAction>[1];
       if (zone.dataset.dropProject) {

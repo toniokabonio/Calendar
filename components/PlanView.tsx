@@ -3,6 +3,7 @@ import type { CalEvent, PlannerData, Task } from '@/lib/model';
 import type { PlanBlock } from '@/lib/store';
 import { addDays, formatMinutes, shortDate, todayKey, zoned } from '@/lib/time';
 import { isPriority, priorityFirst, urgencyClass } from '@/lib/urgency';
+import { QuickBlock, QuickHour } from './PlanQuick';
 
 const FIRST_HOUR = 7;
 const LAST_HOUR = 21; // the last hour row starts at 9pm
@@ -74,7 +75,7 @@ export function PlanView({
 
   const planned = blocks.length;
   const logged = blocks.filter((b) => b.logged).length;
-  const done = new Set(blocks.filter((b) => b.done).map((b) => b.taskId)).size;
+  const done = new Set(blocks.filter((b) => b.done).map((b) => b.taskId ?? b.id)).size;
   const label = date === today ? 'Today' : date === addDays(today, 1) ? 'Tomorrow' : date === addDays(today, -1) ? 'Yesterday' : '';
 
   if (!editable) {
@@ -157,6 +158,7 @@ export function PlanView({
                     </span>
                   ))}
                   {inHour.map((b) => {
+                    if (!b.taskId) return <QuickBlock key={b.id} id={b.id} text={b.title} done={b.done} />;
                     const c = clientById.get(b.clientId);
                     return (
                       <div
@@ -188,14 +190,14 @@ export function PlanView({
                       </div>
                     );
                   })}
-                  {inHour.length === 0 && evs.length === 0 && <span className="plan-empty">Drop a task here</span>}
+                  <QuickHour date={date} hour={h} hasItems={inHour.length + evs.length > 0} />
                 </div>
               </div>
             );
           })}
           <p className="legend-note">
             "Worked 1h" adds a line to the task's notes, for example "Worked 1h · {shortDate(date)}, 1pm–2pm". "Complete" finishes the task. Drag a block to
-            another hour to move it, or back onto the list to remove it.
+            another hour to move it, or back onto the list to remove it. Click an open part of an hour to type a quick task that only lives here.
           </p>
         </section>
       </div>
