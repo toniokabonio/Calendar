@@ -34,6 +34,8 @@ export interface Task {
   parentId?: string;
   notes?: string;
   commentCount?: number;
+  /** Local date the task went into Waiting, when known */
+  waitingSince?: string;
   /** Link to the task in Todoist (read-only mode only) */
   url?: string;
 }

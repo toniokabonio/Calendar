@@ -37,6 +37,8 @@ export interface TdTask {
   description?: string;
   note_count?: number;
   child_order?: number;
+  added_at?: string;
+  updated_at?: string;
 }
 
 export async function getAll<T>(path: string, token: string): Promise<T[]> {
@@ -143,6 +145,7 @@ export async function loadTodoist(token: string): Promise<{
         durationMinutes,
         recurring: !!t.due?.is_recurring,
         parentId: t.parent_id ?? undefined,
+        waitingSince: t.updated_at && sectionKind(t.section_id ? sectionName.get(t.section_id) : undefined) === 'waiting' ? zoned(new Date(t.updated_at)).date : undefined,
         url: `https://app.todoist.com/app/task/${t.id}`,
       };
     });

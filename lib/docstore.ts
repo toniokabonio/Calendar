@@ -23,6 +23,8 @@ export interface TaskRec {
   recurrence: string | null;
   sort: number;
   completedAt: string | null;
+  /** Local date the task went into Waiting */
+  waitingSince?: string | null;
   todoistId?: string;
   createdAt: string;
   updatedAt: string;

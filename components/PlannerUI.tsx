@@ -15,6 +15,7 @@ import {
 import { matchProject, parseQuickAdd } from '@/lib/quickadd';
 import { parseRule } from '@/lib/recurrence';
 import { formatMinutes, shortDate } from '@/lib/time';
+import type { TaskDetail } from '@/lib/store';
 
 const HOUR_PX = 48;
 
@@ -38,6 +39,14 @@ interface Draft {
   notes: string;
   parentId?: string;
   comments?: { id: string; body: string; postedAt: string }[];
+  subtasks?: TaskDetail['subtasks'];
+  parent?: TaskDetail['parent'];
+}
+
+interface Peek {
+  id: string;
+  rect: { top: number; left: number; right: number; bottom: number };
+  detail: TaskDetail | null;
 }
 
 interface Toast {
@@ -71,6 +80,8 @@ export function PlannerUI({
   const [toast, setToast] = useState<Toast | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [comment, setComment] = useState('');
+  const [peek, setPeek] = useState<Peek | null>(null);
+  const peekRef = useRef<HTMLDivElement>(null);
   const [, startTransition] = useTransition();
 
   const options: Option[] = useMemo(() => {
@@ -108,7 +119,7 @@ export function PlannerUI({
         notes: '',
         parentId: defaults.parentId,
       });
-      dialogRef.current?.showModal();
+      if (!dialogRef.current?.open) dialogRef.current?.showModal();
     },
     [defaultProject],
   );
@@ -136,9 +147,32 @@ export function PlannerUI({
       notes: t.notes ?? '',
       parentId: t.parentId,
       comments: t.comments,
+      subtasks: t.subtasks,
+      parent: t.parent,
     });
-    dialogRef.current?.showModal();
+    if (!dialogRef.current?.open) dialogRef.current?.showModal();
   }, []);
+
+  const loadPeek = useCallback(async (id: string) => {
+    const res = await getTaskAction(id);
+    setPeek((cur) => (cur && cur.id === id ? { ...cur, detail: res.ok && res.value ? res.value : null } : cur));
+    if (!res.ok) setError(res.error);
+  }, []);
+
+  const openPeek = useCallback(
+    (id: string, el: Element) => {
+      document.querySelectorAll('.peeked').forEach((x) => x.classList.remove('peeked'));
+      el.classList.add('peeked');
+      const r = el.getBoundingClientRect();
+      setPeek({ id, rect: { top: r.top, left: r.left, right: r.right, bottom: r.bottom }, detail: null });
+      loadPeek(id);
+    },
+    [loadPeek],
+  );
+
+  useEffect(() => {
+    if (!peek) document.querySelectorAll('.peeked').forEach((x) => x.classList.remove('peeked'));
+  }, [peek]);
 
   const complete = useCallback(
     async (id: string, el?: Element | null) => {
@@ -179,16 +213,38 @@ export function PlannerUI({
         });
         return;
       }
+      const back = target.closest('[data-set-section]');
+      if (back) {
+        e.preventDefault();
+        e.stopPropagation();
+        const id = back.getAttribute('data-task')!;
+        const section = back.getAttribute('data-set-section') as SectionKind;
+        back.closest('[data-task-id]')?.classList.add('is-done');
+        updateTaskAction(id, { section }).then((res) => {
+          showToast({ text: res.ok ? (section === 'todo' ? 'Moved back to To do' : 'Moved to Waiting') : res.error });
+          refresh();
+        });
+        return;
+      }
+      if (target.closest('.peek')) return;
       const task = target.closest('[data-task-id]');
       if (task && !target.closest('a[data-external]')) {
         e.preventDefault();
-        openEdit(task.getAttribute('data-task-id')!);
+        const id = task.getAttribute('data-task-id')!;
+        // One click shows notes and subtasks; a double click opens the full view.
+        if (e.detail >= 2) {
+          setPeek(null);
+          openEdit(id);
+        } else openPeek(id, task);
+        return;
       }
+      setPeek(null);
     };
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       if (e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
       if (dialogRef.current?.open) return;
+      if (e.key === 'Escape') setPeek(null);
       if (e.key === 'q' || e.key === 'n') {
         e.preventDefault();
         openNew();
@@ -198,6 +254,7 @@ export function PlannerUI({
     let dragId: string | null = null;
     const zoneOf = (el: Element | null) => el?.closest('[data-drop-date], [data-drop-project]') as HTMLElement | null;
     const onDragStart = (e: DragEvent) => {
+      setPeek(null);
       const t = (e.target as Element).closest('[data-task-id][draggable="true"]');
       if (!t) return;
       dragId = t.getAttribute('data-task-id');
@@ -248,6 +305,10 @@ export function PlannerUI({
       }
     };
 
+    const onScroll = (e: Event) => {
+      if (!(e.target instanceof Node) || !peekRef.current?.contains(e.target)) setPeek(null);
+    };
+    document.addEventListener('scroll', onScroll, true);
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);
     document.addEventListener('dragstart', onDragStart);
@@ -255,6 +316,7 @@ export function PlannerUI({
     document.addEventListener('dragend', onDragEnd);
     document.addEventListener('drop', onDrop);
     return () => {
+      document.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('dragstart', onDragStart);
@@ -262,7 +324,7 @@ export function PlannerUI({
       document.removeEventListener('dragend', onDragEnd);
       document.removeEventListener('drop', onDrop);
     };
-  }, [editable, complete, openEdit, openNew, refresh, showToast]);
+  }, [editable, complete, openEdit, openNew, openPeek, refresh, showToast]);
 
   const close = () => {
     dialogRef.current?.close();
@@ -335,6 +397,25 @@ export function PlannerUI({
     refresh();
   };
 
+  const toggleSub = async (subId: string, done: boolean, from: 'peek' | 'editor') => {
+    const res = done ? await reopenTaskAction(subId) : await completeTaskAction(subId);
+    if (!res.ok) return showToast({ text: res.error });
+    if (from === 'peek' && peek) loadPeek(peek.id);
+    if (from === 'editor' && draft?.subtasks) {
+      setDraft({ ...draft, subtasks: draft.subtasks.map((x) => (x.id === subId ? { ...x, done: !done } : x)) });
+    }
+    refresh();
+  };
+
+  const peekStyle = (() => {
+    if (!peek || typeof window === 'undefined') return {};
+    const W = 340;
+    const roomRight = window.innerWidth - peek.rect.right > W + 16;
+    const left = roomRight ? peek.rect.right + 8 : Math.max(8, peek.rect.left - W - 8);
+    const top = Math.max(8, Math.min(peek.rect.top, window.innerHeight - 440));
+    return { left, top, width: W, '--c': peek.detail?.clientColor ?? '#888' } as React.CSSProperties;
+  })();
+
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => draft && setDraft({ ...draft, [k]: v });
   // While typing a new task, what the text says wins and shows in the fields below.
   const shown = draft && {
@@ -372,6 +453,11 @@ export function PlannerUI({
           >
             <header className="editor-head">
               <span className="editor-kind">{draft.id ? 'Task' : draft.parentId ? 'New subtask' : 'New task'}</span>
+              {draft.parent && (
+                <button type="button" className="linkish parent-link" onClick={() => openEdit(draft.parent!.id)}>
+                  ↑ {draft.parent.title}
+                </button>
+              )}
               <button type="button" className="icon-btn" onClick={close} aria-label="Close">×</button>
             </header>
 
@@ -473,6 +559,24 @@ export function PlannerUI({
             </div>
 
             {draft.id && (
+              <section className="subtasks">
+                <div className="comments-title">
+                  Subtasks{draft.subtasks?.length ? ` · ${draft.subtasks.filter((x) => x.done).length}/${draft.subtasks.length} done` : ''}
+                </div>
+                {draft.subtasks?.map((x) => (
+                  <div key={x.id} className={`sub-row ${x.done ? 'done' : ''}`}>
+                    <button type="button" className="check round" aria-label={x.done ? 'Reopen' : 'Complete'} onClick={() => toggleSub(x.id, x.done, 'editor')} />
+                    <button type="button" className="sub-title" onClick={() => openEdit(x.id)}>{x.title}</button>
+                    {x.dueDate && <span className="sub-date">{shortDate(x.dueDate).replace(/^\w+ /, '')}</span>}
+                  </div>
+                ))}
+                <button type="button" className="linkish add-sub" onClick={() => openNew({ projectId: draft.projectId, parentId: draft.id })}>
+                  + Add subtask
+                </button>
+              </section>
+            )}
+
+            {draft.id && (
               <section className="comments">
                 <div className="comments-title">Comments{draft.comments?.length ? ` · ${draft.comments.length}` : ''}</div>
                 {draft.comments?.map((c) => (
@@ -530,6 +634,80 @@ export function PlannerUI({
           </form>
         )}
       </dialog>
+
+      {peek && (
+        <div className="peek" ref={peekRef} style={peekStyle} role="dialog" aria-label="Task details">
+          {!peek.detail ? (
+            <div className="peek-loading">Loading…</div>
+          ) : (
+            <>
+              <div className="peek-head">
+                <button
+                  type="button"
+                  className="check round"
+                  aria-label="Complete task"
+                  onClick={async () => {
+                    const id = peek.id;
+                    setPeek(null);
+                    await complete(id);
+                  }}
+                />
+                <div className="peek-title">
+                  {peek.detail.priority <= 2 && <span className={`pflag ${peek.detail.priority === 2 ? 'p2' : ''}`}>P{peek.detail.priority}</span>}
+                  {peek.detail.title}
+                </div>
+                <button type="button" className="icon-btn" onClick={() => setPeek(null)} aria-label="Close">×</button>
+              </div>
+              <div className="peek-meta">
+                <span className="peek-proj"><span className="swatch" />{peek.detail.projectName}</span>
+                {peek.detail.section === 'waiting' && <span className="pchip">Waiting</span>}
+                {peek.detail.dueDate && (
+                  <span>
+                    {shortDate(peek.detail.dueDate)}
+                    {peek.detail.dueMinutes != null && `, ${formatMinutes(peek.detail.dueMinutes)}`}
+                    {peek.detail.durationMinutes ? ` · ${peek.detail.durationMinutes < 60 ? `${peek.detail.durationMinutes} min` : `${peek.detail.durationMinutes / 60} h`}` : ''}
+                  </span>
+                )}
+                {peek.detail.recurrence && <span>↻ {peek.detail.recurrence}</span>}
+              </div>
+              {peek.detail.parent && (
+                <button type="button" className="linkish parent-link" onClick={() => { const id = peek.detail!.parent!.id; setPeek(null); openEdit(id); }}>
+                  Subtask of {peek.detail.parent.title}
+                </button>
+              )}
+              <div className="peek-section">
+                <div className="peek-label">Notes</div>
+                {peek.detail.notes ? <p className="peek-notes">{peek.detail.notes}</p> : <p className="peek-empty">No notes</p>}
+              </div>
+              <div className="peek-section">
+                <div className="peek-label">
+                  Subtasks{peek.detail.subtasks.length ? ` · ${peek.detail.subtasks.filter((x) => x.done).length}/${peek.detail.subtasks.length}` : ''}
+                </div>
+                {peek.detail.subtasks.length === 0 && <p className="peek-empty">No subtasks</p>}
+                {peek.detail.subtasks.map((x) => (
+                  <div key={x.id} className={`sub-row ${x.done ? 'done' : ''}`}>
+                    <button type="button" className="check round" aria-label={x.done ? 'Reopen' : 'Complete'} onClick={() => toggleSub(x.id, x.done, 'peek')} />
+                    <span className="sub-title">{x.title}</span>
+                    {x.dueDate && <span className="sub-date">{shortDate(x.dueDate).replace(/^\w+ /, '')}</span>}
+                  </div>
+                ))}
+              </div>
+              {peek.detail.comments.length > 0 && (
+                <div className="peek-section">
+                  <div className="peek-label">Latest comment · {peek.detail.comments.length}</div>
+                  <p className="peek-notes">{peek.detail.comments[peek.detail.comments.length - 1].body}</p>
+                </div>
+              )}
+              <div className="peek-foot">
+                <span className="kbd-hint">Double-click a task to open it</span>
+                <button type="button" className="btn small" onClick={() => { const id = peek.id; setPeek(null); openEdit(id); }}>
+                  Open
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {toast && (
         <div className="toast" role="status">

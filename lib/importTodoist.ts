@@ -3,6 +3,7 @@ import { getAll, parseDue, type TdProject, type TdSection, type TdTask } from '.
 import { mutate, newId, type TaskRec } from './docstore';
 import { parseRule } from './recurrence';
 import { clientColor } from './colors';
+import { todayKey, zoned } from './time';
 
 interface TdComment {
   id: string;
@@ -121,13 +122,19 @@ export async function importFromTodoist(token: string): Promise<ImportSummary> {
         updatedAt: now,
       };
       const rec = tasksByTd.get(t.id);
-      if (rec) Object.assign(rec, fields);
+      // Best guess at when it went into Waiting: Todoist's last change to it.
+      const waitingSince =
+        fields.section !== 'waiting' ? null
+        : rec?.section === 'waiting' && rec.waitingSince ? rec.waitingSince
+        : t.updated_at ? zoned(new Date(t.updated_at)).date : todayKey();
+      if (rec) Object.assign(rec, fields, { waitingSince });
       else
         doc.tasks.push({
           id: taskIds.get(t.id)!,
           ...fields,
           sort: t.child_order ?? 0,
           completedAt: null,
+          waitingSince,
           todoistId: t.id,
           createdAt: now,
         });

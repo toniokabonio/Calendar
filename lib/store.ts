@@ -2,7 +2,7 @@ import 'server-only';
 import type { Client, PlannerData, Priority, SectionKind, SubProject, Task } from './model';
 import { mutate, newId, readDoc, type Doc, type TaskRec } from './docstore';
 import { nextDue, parseRule } from './recurrence';
-import { todayKey } from './time';
+import { todayKey, zoned } from './time';
 import { clientColor } from './colors';
 
 const bySort = <T extends { sort: number }>(a: T, b: T) => a.sort - b.sort;
@@ -23,6 +23,7 @@ function toTask(t: TaskRec, commentCount: number): Task {
     parentId: t.parentId ?? undefined,
     notes: t.notes ?? undefined,
     commentCount,
+    waitingSince: t.section === 'waiting' ? t.waitingSince ?? zoned(new Date(t.updatedAt)).date : undefined,
   };
 }
 
@@ -69,6 +70,11 @@ export async function loadStore() {
 
 export interface TaskDetail extends Task {
   comments: { id: string; body: string; postedAt: string }[];
+  subtasks: { id: string; title: string; done: boolean; dueDate?: string }[];
+  parent?: { id: string; title: string };
+  clientName: string;
+  clientColor: string;
+  projectName: string;
 }
 
 export async function getTask(id: string): Promise<TaskDetail | null> {
@@ -79,7 +85,23 @@ export async function getTask(id: string): Promise<TaskDetail | null> {
     .filter((c) => c.taskId === id)
     .sort((a, b) => a.postedAt.localeCompare(b.postedAt))
     .map((c) => ({ id: c.id, body: c.body, postedAt: c.postedAt }));
-  return { ...toTask(t, comments.length), comments };
+  const subtasks = doc.tasks
+    .filter((s) => s.parentId === id)
+    .sort((a, b) => Number(!!a.completedAt) - Number(!!b.completedAt) || a.sort - b.sort)
+    .map((s) => ({ id: s.id, title: s.title, done: !!s.completedAt, dueDate: s.dueDate ?? undefined }));
+  const parentRec = t.parentId ? doc.tasks.find((x) => x.id === t.parentId) : undefined;
+  const client = doc.clients.find((c) => c.id === t.clientId);
+  const view = viewOf({ ...doc, tasks: [] });
+  const project = t.projectId ? view.projects.find((p) => p.id === t.projectId) : undefined;
+  return {
+    ...toTask(t, comments.length),
+    comments,
+    subtasks,
+    parent: parentRec ? { id: parentRec.id, title: parentRec.title } : undefined,
+    clientName: client?.name ?? '',
+    clientColor: client?.color ?? '#888',
+    projectName: project?.name ?? client?.name ?? '',
+  };
 }
 
 // ---------- Changes ----------
@@ -133,6 +155,7 @@ export async function createTask(input: TaskInput): Promise<string> {
       recurrence: input.recurrence?.trim() || null,
       sort: Math.max(0, ...doc.tasks.map((t) => t.sort)) + 1,
       completedAt: null,
+      waitingSince: input.section === 'waiting' ? todayKey() : null,
       createdAt: now,
       updatedAt: now,
     });
@@ -152,7 +175,10 @@ export async function updateTask(id: string, input: Partial<TaskInput>): Promise
       // Subtasks follow their parent.
       doc.tasks.filter((s) => s.parentId === id).forEach((s) => Object.assign(s, where));
     }
-    if (input.section !== undefined) t.section = input.section;
+    if (input.section !== undefined && input.section !== t.section) {
+      t.section = input.section;
+      t.waitingSince = input.section === 'waiting' ? todayKey() : null;
+    }
     if (input.priority !== undefined) t.priority = input.priority;
     if (input.dueDate !== undefined) t.dueDate = input.dueDate || null;
     if (input.dueMinutes !== undefined) t.dueMinutes = input.dueMinutes;

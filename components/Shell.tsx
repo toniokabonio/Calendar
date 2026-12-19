@@ -11,11 +11,12 @@ export function Shell({
   children,
 }: {
   data: PlannerData;
-  active: 'week' | 'board' | 'settings';
+  active: 'week' | 'board' | 'waiting' | 'load' | 'settings';
   refreshHref: string;
   children: React.ReactNode;
 }) {
   const today = todayKey();
+  const waitingCount = data.tasks.filter((t) => t.section === 'waiting' && !t.parentId).length;
   const loaded = new Date(data.loadedAt).toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
@@ -40,6 +41,13 @@ export function Shell({
           </Link>
           <Link href="/board" className={active === 'board' ? 'on' : ''}>
             <span className="nav-ico" aria-hidden>▥</span> Clients
+          </Link>
+          <Link href="/waiting" className={active === 'waiting' ? 'on' : ''}>
+            <span className="nav-ico" aria-hidden>⏳︎</span> Waiting
+            {waitingCount > 0 && <span className="nav-count">{waitingCount}</span>}
+          </Link>
+          <Link href="/load" className={active === 'load' ? 'on' : ''}>
+            <span className="nav-ico" aria-hidden>▤</span> Workload
           </Link>
           <Link href="/settings" className={active === 'settings' ? 'on' : ''}>
             <span className="nav-ico" aria-hidden>⚙︎</span> Settings
