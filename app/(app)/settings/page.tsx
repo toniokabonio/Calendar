@@ -3,6 +3,8 @@ import { ImportButton } from '@/components/ImportButton';
 import { loadPlanner } from '@/lib/data';
 import { hasStorage } from '@/lib/docstore';
 import { addDays, todayKey } from '@/lib/time';
+import { calendarUrls, settingsEditable, todoistToken } from '@/lib/localsettings';
+import { LocalSettingsForm } from '@/components/LocalSettingsForm';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Settings · Studio Planner' };
@@ -11,8 +13,9 @@ export default async function SettingsPage() {
   const today = todayKey();
   const data = await loadPlanner(today, addDays(today, 1));
   const db = hasStorage();
-  const hasToken = !!process.env.TODOIST_TOKEN;
-  const calendars = (process.env.GCAL_ICS_URLS || '').split(',').filter((s) => s.trim()).length;
+  const hasToken = !!(await todoistToken());
+  const calendars = (await calendarUrls()).length;
+  const onMac = settingsEditable();
   const feedKey = (process.env.TIMER_FEED_KEY || '').length >= 24;
 
   return (
@@ -32,7 +35,7 @@ export default async function SettingsPage() {
                 ? 'In this app. Add, edit and complete tasks here.'
                 : data.source === 'live'
                   ? 'Read from Todoist. Copy them into the app below to start editing here.'
-                  : 'Sample data. Add your Todoist token in Vercel to see your own tasks.'}
+                  : `Sample data. Add your Todoist token ${onMac ? 'below' : 'in Vercel'} to see your own tasks.`}
             </li>
             <li className={db ? 'ok' : 'todo'}>{db ? 'Storage connected' : 'No storage connected yet'}</li>
             <li className={hasToken ? 'ok' : 'todo'}>{hasToken ? 'Todoist token set' : 'No Todoist token'}</li>
@@ -41,6 +44,14 @@ export default async function SettingsPage() {
             </li>
           </ul>
         </section>
+
+        {onMac && (
+          <section className="set-card">
+            <h2>Calendars and Todoist</h2>
+            <p>Saved in a private file on this Mac. They&apos;re never shown again here or sent anywhere else.</p>
+            <LocalSettingsForm calendars={calendars} hasToken={hasToken} />
+          </section>
+        )}
 
         <section className="set-card">
           <h2>Copy from Todoist</h2>

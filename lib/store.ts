@@ -69,7 +69,7 @@ export function viewOf(doc: Doc): Pick<PlannerData, 'clients' | 'projects' | 'ta
 
 export async function loadStore() {
   const doc = await readDoc();
-  return { ...viewOf(doc), eventNotes: doc.eventNotes ?? {} };
+  return { ...viewOf(doc), eventNotes: doc.eventNotes ?? {}, movedAt: doc.movedAt };
 }
 
 /** Saves (or clears, when empty) your note on a calendar event. */

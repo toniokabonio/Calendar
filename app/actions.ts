@@ -6,6 +6,7 @@ import * as store from '@/lib/store';
 import { currentMode } from '@/lib/data';
 import { importFromTodoist, type ImportSummary } from '@/lib/importTodoist';
 import { hasStorage } from '@/lib/docstore';
+import { parseCalendarUrls, settingsEditable, todoistToken, writeLocalSettings } from '@/lib/localsettings';
 
 type Result<T = undefined> = { ok: true; value?: T } | { ok: false; error: string };
 
@@ -110,10 +111,30 @@ export async function createClientAction(name: string) {
 export async function importTodoistAction(): Promise<Result<ImportSummary>> {
   try {
     if (!hasStorage()) return { ok: false, error: 'No storage is connected yet.' };
-    if (!process.env.TODOIST_TOKEN) return { ok: false, error: 'TODOIST_TOKEN is not set.' };
-    const value = await importFromTodoist(process.env.TODOIST_TOKEN);
+    const token = await todoistToken();
+    if (!token) return { ok: false, error: 'Add your Todoist token in Settings first.' };
+    const value = await importFromTodoist(token);
     revalidatePath('/', 'layout');
     return { ok: true, value };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+}
+
+/** Mac copy only: saves the calendar links and/or Todoist token typed into Settings. */
+export async function saveLocalSettingsAction(fields: { calendars?: string; todoistToken?: string }): Promise<Result<{ calendars: number }>> {
+  try {
+    if (!settingsEditable()) return { ok: false, error: 'The online copy takes these from Vercel.' };
+    const patch: { icsUrls?: string[]; todoistToken?: string } = {};
+    if (fields.calendars !== undefined) {
+      const urls = parseCalendarUrls(fields.calendars);
+      if (fields.calendars.trim() && !urls.length) return { ok: false, error: 'Those don\'t look like calendar addresses (they start with https://).' };
+      patch.icsUrls = urls;
+    }
+    if (fields.todoistToken !== undefined) patch.todoistToken = fields.todoistToken.trim() || undefined;
+    await writeLocalSettings(patch);
+    revalidatePath('/', 'layout');
+    return { ok: true, value: { calendars: patch.icsUrls?.length ?? 0 } };
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }

@@ -657,3 +657,14 @@ body.dragging .plan-quick-area { color: transparent; border-color: transparent; 
 .timer-actions .timer-log { background: #0f9b8e; }
 .timer-pill.done { background: #b42318; animation: timer-flash 1s ease-in-out 3; }
 @keyframes timer-flash { 50% { transform: scale(1.04); } }
+
+/* ---------- Settings on the Mac ---------- */
+.local-settings { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.local-settings .field { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.local-settings .field > span { font-weight: 600; font-size: 13px; color: var(--ink); }
+.local-settings .field em { font-style: normal; font-weight: 400; }
+.local-settings textarea, .local-settings input { width: 100%; font: 12px ui-monospace, Menlo, monospace; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; resize: vertical; }
+.local-settings input { max-width: 420px; }
+.local-settings small { font-size: 12px; line-height: 1.4; }
+.local-settings .row-gap { display: flex; gap: 8px; }
+.ok-text { color: #2f8a46; margin: 0; }

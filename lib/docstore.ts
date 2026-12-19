@@ -1,5 +1,6 @@
 import 'server-only';
 import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { BlobNotFoundError, BlobPreconditionFailedError, get, head, put } from '@vercel/blob';
 import { todayKey } from './time';
 
@@ -56,6 +57,8 @@ export interface Doc {
   eventNotes?: Record<string, { text: string; updatedAt: string }>;
   plan?: PlanRec[];
   lastBackup?: string;
+  /** Set on the online copy when the planner moved to the Mac */
+  movedAt?: string;
 }
 
 const PATH = 'planner/data.json';
@@ -88,14 +91,22 @@ const fileBackend = (file: string): Backend => ({
       throw err;
     }
   },
-  async write(doc, etag) {
+  async write(doc, etag, force) {
     const current = await fs.stat(file).then((s) => String(s.mtimeMs)).catch(() => null);
-    if (current !== etag) return false;
-    await fs.writeFile(file, JSON.stringify(doc));
+    if (current !== etag && !force) return false;
+    // Write a new file and swap it in, so a crash mid-save can't leave half a file.
+    const tmp = `${file}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(doc));
+    await fs.rename(tmp, file);
     return true;
   },
   async backup(doc, day) {
     await fs.writeFile(`${file}.${day}.bak`, JSON.stringify(doc));
+    // Keep the last 60 daily copies.
+    const dir = path.dirname(file);
+    const base = path.basename(file);
+    const old = (await fs.readdir(dir)).filter((n) => n.startsWith(`${base}.`) && n.endsWith('.bak')).sort();
+    for (const name of old.slice(0, Math.max(0, old.length - 60))) await fs.unlink(path.join(dir, name)).catch(() => {});
   },
 });
 

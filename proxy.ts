@@ -8,10 +8,7 @@ export async function proxy(req: NextRequest) {
   if (req.nextUrl.pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'Sign in first' }, { status: 401 });
   }
-  const url = req.nextUrl.clone();
-  url.pathname = '/login';
-  url.search = '';
-  return NextResponse.redirect(url);
+  return new NextResponse(null, { status: 307, headers: { Location: '/login' } });
 }
 
 export const config = {

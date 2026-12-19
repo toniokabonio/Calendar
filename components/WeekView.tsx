@@ -1,5 +1,6 @@
 import { NavLink as Link } from './NavLink';
 import { JoinLink } from './JoinLink';
+import { WeekModeToggle } from './WeekModeToggle';
 import type { CalEvent, Client, PlannerData, SubProject, Task } from '@/lib/model';
 import { addDays, dayLabel, formatMinutes, shortDate, todayKey, zoned } from '@/lib/time';
 import { isPriority, priorityFirst, urgencyClass } from '@/lib/urgency';
@@ -139,10 +140,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
           </div>
         </div>
         <div className="week-nav">
-          <div className="seg week-mode" role="group" aria-label="Week layout">
-            <a href="/api/weekmode?mode=calendar" className={rolling ? '' : 'on'} title="Monday to Sunday">Mon–Sun</a>
-            <a href="/api/weekmode?mode=rolling" className={rolling ? 'on' : ''} title="Yesterday first, then today and the next five days">From yesterday</a>
-          </div>
+          <WeekModeToggle rolling={rolling} />
           <Link href={`/week?start=${addDays(weekStart, -7)}`} aria-label="Previous week">‹</Link>
           <Link href="/week" className="today-btn">Today</Link>
           <Link href={`/week?start=${addDays(weekStart, 7)}`} aria-label="Next week">›</Link>
