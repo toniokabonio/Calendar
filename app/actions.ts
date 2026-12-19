@@ -61,6 +61,10 @@ export async function addCommentAction(taskId: string, body: string) {
   return guard(() => store.addComment(taskId, body));
 }
 
+export async function saveEventNoteAction(key: string, text: string) {
+  return guard(() => store.setEventNote(key, text));
+}
+
 export async function createProjectAction(clientId: string, name: string) {
   return guard(() => store.createProject(clientId, name));
 }

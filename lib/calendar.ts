@@ -58,6 +58,10 @@ export async function loadCalendars(
               calendar: calName,
               location: text(ev.location) || undefined,
               url: typeof ev.url === 'string' ? ev.url : undefined,
+              description: text(ev.description).trim() || undefined,
+              startsAt: inst.start.toISOString(),
+              endsAt: (inst.end ?? inst.start).toISOString(),
+              noteKey: `${ev.uid}:${inst.start.toISOString()}`,
             };
             const uid = `${ci}:${ev.uid}:${inst.start.toISOString()}`;
 

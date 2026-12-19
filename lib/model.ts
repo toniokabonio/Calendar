@@ -51,6 +51,14 @@ export interface CalEvent {
   calendar: string;
   location?: string;
   url?: string;
+  description?: string;
+  /** Real start and end of the whole event (an event split across days keeps these) */
+  startsAt?: string;
+  endsAt?: string;
+  /** Same for every day of one occurrence; your notes are saved under it */
+  noteKey: string;
+  /** Your own notes on this event, kept in the app (never written to Google) */
+  note?: string;
 }
 
 export interface PlannerData {

@@ -93,7 +93,7 @@ export function Shell({
         )}
         {children}
       </main>
-      <PlannerUI editable={data.source === 'app'} clients={data.clients} projects={data.projects} today={today} />
+      <PlannerUI editable={data.source === 'app'} events={data.events} clients={data.clients} projects={data.projects} today={today} />
     </div>
   );
 }

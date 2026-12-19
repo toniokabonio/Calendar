@@ -63,7 +63,18 @@ export function viewOf(doc: Doc): Pick<PlannerData, 'clients' | 'projects' | 'ta
 }
 
 export async function loadStore() {
-  return viewOf(await readDoc());
+  const doc = await readDoc();
+  return { ...viewOf(doc), eventNotes: doc.eventNotes ?? {} };
+}
+
+/** Saves (or clears, when empty) your note on a calendar event. */
+export async function setEventNote(key: string, text: string): Promise<void> {
+  if (!key) throw new Error('Missing event');
+  await mutate((doc) => {
+    doc.eventNotes ??= {};
+    if (text.trim()) doc.eventNotes[key] = { text: text.trim(), updatedAt: new Date().toISOString() };
+    else delete doc.eventNotes[key];
+  });
 }
 
 // ---------- Task detail ----------

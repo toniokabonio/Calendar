@@ -37,6 +37,8 @@ export interface Doc {
   projects: ProjectRec[];
   tasks: TaskRec[];
   comments: CommentRec[];
+  /** Your notes on Google Calendar events, by event occurrence */
+  eventNotes?: Record<string, { text: string; updatedAt: string }>;
   lastBackup?: string;
 }
 

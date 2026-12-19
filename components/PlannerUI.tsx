@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Client, Priority, SectionKind, SubProject } from '@/lib/model';
+import type { CalEvent, Client, Priority, SectionKind, SubProject } from '@/lib/model';
 import {
   addCommentAction,
   completeTaskAction,
@@ -10,6 +10,7 @@ import {
   deleteTaskAction,
   getTaskAction,
   reopenTaskAction,
+  saveEventNoteAction,
   updateTaskAction,
 } from '@/app/actions';
 import { matchProject, parseQuickAdd } from '@/lib/quickadd';
@@ -61,13 +62,107 @@ const fromTime = (s: string) => {
   return h * 60 + m;
 };
 
+function eventWhen(e: CalEvent): string {
+  const tz = process.env.NEXT_PUBLIC_APP_TIMEZONE || 'America/New_York';
+  if (e.allDay) return `${shortDate(e.date)} · All day`;
+  if (!e.startsAt || !e.endsAt) return `${shortDate(e.date)}, ${formatMinutes(e.startMinutes)}–${formatMinutes(e.endMinutes)}`;
+  const s = new Date(e.startsAt);
+  const en = new Date(e.endsAt);
+  const day = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz });
+  const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz }).replace(':00', '').replace(' ', '').toLowerCase();
+  return day(s) === day(en) ? `${day(s)}, ${time(s)}–${time(en)}` : `${day(s)}, ${time(s)} – ${day(en)}, ${time(en)}`;
+}
+
+function EventDetails({
+  event,
+  editable,
+  large,
+  onSaved,
+}: {
+  event: CalEvent;
+  editable: boolean;
+  large?: boolean;
+  onSaved: (text: string) => void;
+}) {
+  const [text, setText] = useState(event.note ?? '');
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  useEffect(() => {
+    setText(event.note ?? '');
+    setState('idle');
+    // Only when a different event is shown; saving updates event.note too.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.noteKey]);
+  const dirty = text.trim() !== (event.note ?? '').trim();
+  const save = async () => {
+    if (!dirty) return;
+    setState('saving');
+    const res = await saveEventNoteAction(event.noteKey, text);
+    if (!res.ok) return setState('error');
+    setState('saved');
+    onSaved(text.trim());
+  };
+  return (
+    <>
+      <div className="peek-meta">
+        <span className="peek-proj"><span className="swatch event-swatch" />{event.calendar}</span>
+        <span>{eventWhen(event)}</span>
+      </div>
+      {event.location && (
+        <div className="peek-meta">
+          <span>📍 {/^https?:\/\//.test(event.location) ? <a href={event.location} target="_blank" rel="noreferrer" className="ev-link">{event.location}</a> : event.location}</span>
+        </div>
+      )}
+      <div className="peek-section">
+        <div className="peek-label">From Google Calendar</div>
+        {event.description ? <p className={`peek-notes ${large ? 'tall' : ''}`}>{event.description}</p> : <p className="peek-empty">No description</p>}
+      </div>
+      <div className="peek-section">
+        <div className="peek-label">Your notes</div>
+        {editable ? (
+          <>
+            <textarea
+              className="ev-notes"
+              rows={large ? 8 : 4}
+              value={text}
+              placeholder="Add notes for this event. They stay in your planner, not in Google Calendar."
+              onChange={(e) => {
+                setText(e.target.value);
+                setState('idle');
+              }}
+              onBlur={save}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  save();
+                }
+              }}
+            />
+            <div className="ev-save">
+              <span className="kbd-hint">
+                {state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'error' ? "Couldn't save, try again" : dirty ? 'Unsaved · ⌘↵ to save' : ''}
+              </span>
+              <button type="button" className="btn small" disabled={!dirty || state === 'saving'} onClick={save}>Save note</button>
+            </div>
+          </>
+        ) : event.note ? (
+          <p className="peek-notes">{event.note}</p>
+        ) : (
+          <p className="peek-empty">Notes can be added once your tasks are in the app.</p>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function PlannerUI({
   editable,
+  events,
   clients,
   projects,
   today,
 }: {
   editable: boolean;
+  events: CalEvent[];
   clients: Client[];
   projects: SubProject[];
   today: string;
@@ -82,6 +177,13 @@ export function PlannerUI({
   const [comment, setComment] = useState('');
   const [peek, setPeek] = useState<Peek | null>(null);
   const peekRef = useRef<HTMLDivElement>(null);
+  const [evPeek, setEvPeek] = useState<{ id: string; rect: Peek['rect'] } | null>(null);
+  const [evFull, setEvFull] = useState<string | null>(null);
+  const evDialogRef = useRef<HTMLDialogElement>(null);
+  /** Notes saved during this visit, shown before the page reloads */
+  const [savedNotes, setSavedNotes] = useState<Record<string, string>>({});
+  const eventById = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
+  const withNote = (e: CalEvent | undefined) => (e && e.noteKey in savedNotes ? { ...e, note: savedNotes[e.noteKey] || undefined } : e);
   const [, startTransition] = useTransition();
 
   const options: Option[] = useMemo(() => {
@@ -171,8 +273,14 @@ export function PlannerUI({
   );
 
   useEffect(() => {
-    if (!peek) document.querySelectorAll('.peeked').forEach((x) => x.classList.remove('peeked'));
-  }, [peek]);
+    const d = evDialogRef.current;
+    if (evFull && d && !d.open) d.showModal();
+    if (!evFull && d?.open) d.close();
+  }, [evFull]);
+
+  useEffect(() => {
+    if (!peek && !evPeek) document.querySelectorAll('.peeked').forEach((x) => x.classList.remove('peeked'));
+  }, [peek, evPeek]);
 
   const complete = useCallback(
     async (id: string, el?: Element | null) => {
@@ -227,6 +335,23 @@ export function PlannerUI({
         return;
       }
       if (target.closest('.peek')) return;
+      const ev = target.closest('[data-event-id]');
+      if (ev) {
+        e.preventDefault();
+        const id = ev.getAttribute('data-event-id')!;
+        setPeek(null);
+        if (e.detail >= 2) {
+          setEvPeek(null);
+          setEvFull(id);
+        } else {
+          document.querySelectorAll('.peeked').forEach((x) => x.classList.remove('peeked'));
+          ev.classList.add('peeked');
+          const r = ev.getBoundingClientRect();
+          setEvPeek({ id, rect: { top: r.top, left: r.left, right: r.right, bottom: r.bottom } });
+        }
+        return;
+      }
+      setEvPeek(null);
       const task = target.closest('[data-task-id]');
       if (task && !target.closest('a[data-external]')) {
         e.preventDefault();
@@ -244,7 +369,10 @@ export function PlannerUI({
       const tag = (e.target as HTMLElement).tagName;
       if (e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
       if (dialogRef.current?.open) return;
-      if (e.key === 'Escape') setPeek(null);
+      if (e.key === 'Escape') {
+        setPeek(null);
+        setEvPeek(null);
+      }
       if (e.key === 'q' || e.key === 'n') {
         e.preventDefault();
         openNew();
@@ -255,6 +383,7 @@ export function PlannerUI({
     const zoneOf = (el: Element | null) => el?.closest('[data-drop-date], [data-drop-project]') as HTMLElement | null;
     const onDragStart = (e: DragEvent) => {
       setPeek(null);
+      setEvPeek(null);
       const t = (e.target as Element).closest('[data-task-id][draggable="true"]');
       if (!t) return;
       dragId = t.getAttribute('data-task-id');
@@ -306,7 +435,10 @@ export function PlannerUI({
     };
 
     const onScroll = (e: Event) => {
-      if (!(e.target instanceof Node) || !peekRef.current?.contains(e.target)) setPeek(null);
+      if (!(e.target instanceof Node) || !peekRef.current?.contains(e.target)) {
+        setPeek(null);
+        setEvPeek(null);
+      }
     };
     document.addEventListener('scroll', onScroll, true);
     document.addEventListener('click', onClick);
@@ -407,6 +539,14 @@ export function PlannerUI({
     refresh();
   };
 
+  const placeAt = (rect: Peek['rect'] | undefined, color: string) => {
+    if (!rect || typeof window === 'undefined') return {};
+    const W = 340;
+    const roomRight = window.innerWidth - rect.right > W + 16;
+    const left = roomRight ? rect.right + 8 : Math.max(8, rect.left - W - 8);
+    const top = Math.max(8, Math.min(rect.top, window.innerHeight - 440));
+    return { left, top, width: W, '--c': color } as React.CSSProperties;
+  };
   const peekStyle = (() => {
     if (!peek || typeof window === 'undefined') return {};
     const W = 340;
@@ -708,6 +848,46 @@ export function PlannerUI({
           )}
         </div>
       )}
+
+      {evPeek && eventById.get(evPeek.id) && (() => {
+        const ev = withNote(eventById.get(evPeek.id))!;
+        return (
+          <div className="peek event-peek" ref={peekRef} style={placeAt(evPeek.rect, '#2f3646')} role="dialog" aria-label="Event details">
+            <div className="peek-head">
+              <div className="peek-title">{ev.title}</div>
+              <button type="button" className="icon-btn" onClick={() => setEvPeek(null)} aria-label="Close">×</button>
+            </div>
+            <EventDetails event={ev} editable={editable} onSaved={(t) => setSavedNotes((m) => ({ ...m, [ev.noteKey]: t }))} />
+            <div className="peek-foot">
+              <span className="kbd-hint">Double-click an event to open it</span>
+              <button type="button" className="btn small" onClick={() => { setEvFull(evPeek.id); setEvPeek(null); }}>Open</button>
+            </div>
+          </div>
+        );
+      })()}
+
+      <dialog
+        ref={evDialogRef}
+        className="editor event-full"
+        style={{ '--c': '#2f3646' } as React.CSSProperties}
+        onClose={() => { setEvFull(null); refresh(); }}
+        onClick={(e) => e.target === evDialogRef.current && setEvFull(null)}
+      >
+        {evFull && eventById.get(evFull) && (() => {
+          const ev = withNote(eventById.get(evFull))!;
+          return (
+            <div className="event-full-body">
+              <header className="editor-head">
+                <span className="editor-kind">Calendar event</span>
+                <button type="button" className="icon-btn" onClick={() => setEvFull(null)} aria-label="Close">×</button>
+              </header>
+              <h2 className="event-full-title">{ev.title}</h2>
+              <EventDetails event={ev} editable={editable} large onSaved={(t) => setSavedNotes((m) => ({ ...m, [ev.noteKey]: t }))} />
+              <p className="kbd-hint">Times and details come from Google Calendar and change there. Your notes are saved in your planner only.</p>
+            </div>
+          );
+        })()}
+      </dialog>
 
       {toast && (
         <div className="toast" role="status">

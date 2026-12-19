@@ -71,7 +71,7 @@ function TaskChip({ task, client, project, compact, editable }: { task: Task; cl
   );
 }
 
-export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: string }) {
+export function WeekView({ data, weekStart, rolling = false }: { data: PlannerData; weekStart: string; rolling?: boolean }) {
   const editable = data.source === 'app';
   const today = todayKey();
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
@@ -138,6 +138,10 @@ export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: st
           </div>
         </div>
         <div className="week-nav">
+          <div className="seg week-mode" role="group" aria-label="Week layout">
+            <a href="/api/weekmode?mode=calendar" className={rolling ? '' : 'on'} title="Monday to Sunday">Mon–Sun</a>
+            <a href="/api/weekmode?mode=rolling" className={rolling ? 'on' : ''} title="Yesterday first, then today and the next five days">From yesterday</a>
+          </div>
           <Link href={`/week?start=${addDays(weekStart, -7)}`} aria-label="Previous week">‹</Link>
           <Link href="/week" className="today-btn">Today</Link>
           <Link href={`/week?start=${addDays(weekStart, 7)}`} aria-label="Next week">›</Link>
@@ -183,7 +187,10 @@ export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: st
           {days.map((d) => (
             <div key={d} className={`allday-cell ${d === today ? 'today' : ''}`} data-drop-date={editable ? d : undefined}>
               {allDay[d].events.map((e) => (
-                <div key={e.id} className="allday-event" title={e.title}>{e.title}</div>
+                <div key={e.id} className="allday-event" title={e.title} data-event-id={e.id}>
+                  {e.title}
+                  {e.note && <span className="has-note" aria-label="Has your notes"> ✎</span>}
+                </div>
               ))}
               {editable && (
                 <button className="cell-add" data-new-task="" data-date={d} aria-label="Add task on this day">＋</button>
@@ -224,8 +231,11 @@ export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: st
                 if (item.kind === 'event') {
                   const e = item.event;
                   return (
-                    <div key={item.id} className={`block event ${height <= 30 ? 'short' : ''}`} style={style} title={`${e.title}\n${formatMinutes(e.startMinutes)}–${formatMinutes(e.endMinutes)}${e.location ? `\n${e.location}` : ''}`}>
-                      <span className="block-title">{e.title}</span>
+                    <div key={item.id} className={`block event ${height <= 30 ? 'short' : ''}`} style={style} data-event-id={e.id}>
+                      <span className="block-title">
+                        {e.title}
+                        {e.note && <span className="has-note" aria-label="Has your notes"> ✎</span>}
+                      </span>
                       {height > 30 && <span className="block-time">{formatMinutes(e.startMinutes)}–{formatMinutes(e.endMinutes)}</span>}
                     </div>
                   );

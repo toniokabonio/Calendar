@@ -87,6 +87,7 @@ export function demoData(): PlannerData {
 
   const events: CalEvent[] = EVENTS.map(([title, off, s, e], i) => ({
     id: `e${i}`,
+    noteKey: `e${i}`,
     title,
     date: addDays(monday, off),
     allDay: false,

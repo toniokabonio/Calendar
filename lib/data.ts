@@ -32,16 +32,18 @@ export async function loadPlanner(fromKey: string, toKey: string): Promise<Plann
     mode === 'app'
       ? loadStore().catch((err: Error) => {
           warnings.push(`Couldn't read your tasks: ${err.message}`);
-          return { clients: [], projects: [], tasks: [] };
+          return { clients: [], projects: [], tasks: [], eventNotes: {} };
         })
       : loadTodoist(process.env.TODOIST_TOKEN!).catch((err: Error) => {
           warnings.push(`Couldn't read Todoist: ${err.message}`);
           return { clients: [], projects: [], tasks: [] };
         });
-  const [tasks, cal] = await Promise.all([
+  const [loaded, cal] = await Promise.all([
     tasksPromise,
     urls.length ? loadCalendars(urls, fromKey, toKey) : Promise.resolve({ events: [], warnings: [] }),
   ]);
   warnings.push(...cal.warnings);
-  return { ...tasks, events: cal.events, source: mode, warnings, loadedAt: new Date().toISOString() };
+  const { eventNotes, ...tasks } = { eventNotes: {} as Record<string, { text: string }>, ...loaded };
+  const events = cal.events.map((e) => (eventNotes[e.noteKey] ? { ...e, note: eventNotes[e.noteKey].text } : e));
+  return { ...tasks, events, source: mode, warnings, loadedAt: new Date().toISOString() };
 }
