@@ -1,8 +1,9 @@
 #!/bin/bash
 # Studio Planner for Mac: installs or updates the planner so it runs in the
 # background on this Mac (it starts by itself when you log in).
-# Double-click this file in Finder. Your planner stays on this Mac:
-#   ~/Library/Application Support/Studio Planner/data
+# Double-click this file in Finder. Your planner stays on this Mac, in the
+# "Studio Planner" folder in your home folder (data, daily backups, logs).
+# The app itself lives in ~/Library/Application Support/Studio Planner.
 set -u
 cd "$(dirname "$0")" || exit 1
 HERE="$(pwd)"
@@ -12,7 +13,8 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 PORT="__PORT__"
 KEY="__FEED_KEY__"
 ONLINE="https://calendar-plum-omega.vercel.app"
-DATA="$APPDIR/data/data.json"
+DATADIR="$HOME/Studio Planner"
+DATA="$DATADIR/data.json"
 
 fail() {
   echo
@@ -24,7 +26,7 @@ fail() {
 
 echo "Installing Studio Planner…"
 [ -f "$HERE/studio-planner.tar.gz" ] || fail "studio-planner.tar.gz is missing from this folder."
-mkdir -p "$APPDIR/data" "$APPDIR/logs" "$HOME/Library/LaunchAgents" || fail "couldn't create $APPDIR"
+mkdir -p "$APPDIR" "$DATADIR/inbox" "$DATADIR/logs" "$HOME/Library/LaunchAgents" || fail "couldn't create the app folders"
 
 # Unpack the new version beside the old one, stop the old one, then swap.
 rm -rf "$APPDIR/.new" && mkdir "$APPDIR/.new" || fail "couldn't prepare the app folder"
@@ -34,6 +36,22 @@ rm -rf "$APPDIR/app" "$APPDIR/node"
 mv "$APPDIR/.new/app" "$APPDIR/app" && mv "$APPDIR/.new/node" "$APPDIR/node" && rm -rf "$APPDIR/.new" || fail "couldn't put the app in place"
 xattr -dr com.apple.quarantine "$APPDIR" 2>/dev/null
 "$APPDIR/node/bin/node" -v >/dev/null 2>&1 || fail "the app's Node didn't start"
+
+# Earlier versions kept the data inside Application Support; move it to the
+# Studio Planner folder in your home folder.
+if [ -d "$APPDIR/data" ] && [ ! -s "$DATA" ]; then
+  echo "Moving your planner to ~/Studio Planner…"
+  mv "$APPDIR/data"/* "$DATADIR"/ 2>/dev/null
+  rmdir "$APPDIR/data" 2>/dev/null
+  rm -rf "$APPDIR/logs"
+fi
+# Never fall back to the (older) online copy while the Mac's own planner is still in the old place.
+[ -s "$APPDIR/data/data.json" ] && fail "couldn't move your planner to the Studio Planner folder in your home folder"
+
+# Requests Claude left for you (to-dos, work log entries) go to the app's inbox.
+if [ -d "$HERE/inbox" ]; then
+  for f in "$HERE"/inbox/*.json; do [ -f "$f" ] && mv "$f" "$DATADIR/inbox/"; done
+fi
 
 # First install only: bring your planner over from the online copy.
 if [ ! -s "$DATA" ]; then
@@ -73,8 +91,8 @@ cat > "$PLIST" <<PLIST
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Interactive</string>
-  <key>StandardOutPath</key><string>$APPDIR/logs/app.log</string>
-  <key>StandardErrorPath</key><string>$APPDIR/logs/app.log</string>
+  <key>StandardOutPath</key><string>$DATADIR/logs/app.log</string>
+  <key>StandardErrorPath</key><string>$DATADIR/logs/app.log</string>
 </dict>
 </plist>
 PLIST
@@ -86,7 +104,7 @@ for _ in $(seq 1 60); do
   curl -fsS -o /dev/null "http://127.0.0.1:$PORT/week" 2>/dev/null && break
   sleep 0.5
 done
-curl -fsS -o /dev/null "http://127.0.0.1:$PORT/week" || fail "the planner didn't start (details in $APPDIR/logs/app.log)"
+curl -fsS -o /dev/null "http://127.0.0.1:$PORT/week" || fail "the planner didn't start (details in $DATADIR/logs/app.log)"
 
 # Menu bar timer: point the SwiftBar plugin at this Mac.
 if [ -f "$HERE/planner-timer.1s.sh" ]; then

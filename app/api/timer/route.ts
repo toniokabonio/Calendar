@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { cleanTimer, readTimer, validTimer, writeTimer } from '@/lib/timerstore';
+import { applyInbox } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,7 +10,10 @@ export const dynamic = 'force-dynamic';
  * re-render the page you're on.
  */
 export async function GET() {
-  return NextResponse.json({ timer: await readTimer() }, { headers: { 'cache-control': 'no-store' } });
+  // On the Mac, this regular check also picks up anything Claude dropped in the
+  // inbox (work log entries, to-dos), and tells the page to show it.
+  const applied = await applyInbox().catch(() => 0);
+  return NextResponse.json({ timer: await readTimer(), refresh: applied > 0 }, { headers: { 'cache-control': 'no-store' } });
 }
 
 /** Body: { timer: {label, startedAt, endsAt, planIds} } to start or change it, { timer: null } to stop it. */

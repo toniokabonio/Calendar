@@ -33,7 +33,7 @@ export async function loadPlanner(fromKey: string, toKey: string): Promise<Plann
     mode === 'app'
       ? loadStore().catch((err: Error) => {
           warnings.push(`Couldn't read your tasks: ${err.message}`);
-          return { clients: [], projects: [], tasks: [], eventNotes: {} };
+          return { clients: [], projects: [], tasks: [], worklog: [], eventNotes: {} };
         })
       : loadTodoist((await todoistToken())!).catch((err: Error) => {
           warnings.push(`Couldn't read Todoist: ${err.message}`);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { planLogAction } from '@/app/actions';
 
 /**
@@ -26,10 +27,10 @@ const KEY = 'sp_timer';
 type Saved = Omit<Timer, 'ended'>;
 const saveRemote = (t: Saved | null) =>
   fetch('/api/timer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ timer: t }) });
-const loadRemote = async (): Promise<Saved | null | undefined> => {
+const loadRemote = async (): Promise<{ timer: Saved | null; refresh?: boolean } | undefined> => {
   const res = await fetch('/api/timer', { cache: 'no-store' });
   if (!res.ok) return undefined;
-  return ((await res.json()) as { timer: Saved | null }).timer;
+  return (await res.json()) as { timer: Saved | null; refresh?: boolean };
 };
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -67,6 +68,7 @@ const PIP_CSS = `
 `;
 
 export function TimerHost() {
+  const router = useRouter();
   const [timer, setTimer] = useState<Timer | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [floating, setFloating] = useState(false);
@@ -107,8 +109,9 @@ export function TimerHost() {
     await saving.current;
     const at = rev.current;
     const remote = await loadRemote().catch(() => undefined);
+    if (remote?.refresh) router.refresh();
     if (remote === undefined || at !== rev.current) return;
-    const s = remote;
+    const s = remote.timer;
     const cur = timerRef.current;
     if (!s) {
       if (cur) apply(null);
@@ -118,7 +121,7 @@ export function TimerHost() {
     if (same) return;
     const sameHour = !!cur && cur.startedAt === s.startedAt && cur.endsAt === s.endsAt;
     apply({ ...s, ended: sameHour ? cur!.ended : s.endsAt <= Date.now() });
-  }, [apply]);
+  }, [apply, router]);
 
   // Pick up a running timer after a reload, and from other tabs.
   useEffect(() => {

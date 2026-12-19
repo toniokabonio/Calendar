@@ -47,6 +47,14 @@ export interface PlanRec {
   createdAt: string;
 }
 
+export interface WorkLogRec {
+  id: string;
+  projectId: string;
+  at: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface Doc {
   version: 1;
   clients: ClientRec[];
@@ -56,6 +64,10 @@ export interface Doc {
   /** Your notes on Google Calendar events, by event occurrence */
   eventNotes?: Record<string, { text: string; updatedAt: string }>;
   plan?: PlanRec[];
+  /** Work log entries per project */
+  worklog?: WorkLogRec[];
+  /** Every time a to-do was ticked off (repeating ones too), for the Heatmap */
+  completions?: { taskId: string; projectId: string; at: string }[];
   lastBackup?: string;
   /** Set on the online copy when the planner moved to the Mac */
   movedAt?: string;

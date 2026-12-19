@@ -1,5 +1,8 @@
 import 'server-only';
-import type { Client, PlannerData, Priority, SectionKind, SubProject, Task } from './model';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import type { Client, PlannerData, Priority, SectionKind, SubProject, Task, WorkLogEntry } from './model';
+import type { HeatEvent } from './heat';
 import { mutate, newId, readDoc, type Doc, type TaskRec } from './docstore';
 import { nextDue, parseRule } from './recurrence';
 import { todayKey, zoned } from './time';
@@ -68,8 +71,12 @@ export function viewOf(doc: Doc): Pick<PlannerData, 'clients' | 'projects' | 'ta
 }
 
 export async function loadStore() {
+  await applyInbox().catch((err) => console.error('Inbox:', err));
   const doc = await readDoc();
-  return { ...viewOf(doc), eventNotes: doc.eventNotes ?? {}, movedAt: doc.movedAt };
+  const worklog: WorkLogEntry[] = (doc.worklog ?? [])
+    .map(({ id, projectId, at, text }) => ({ id, projectId, at, text }))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  return { ...viewOf(doc), worklog, eventNotes: doc.eventNotes ?? {}, movedAt: doc.movedAt };
 }
 
 /** Saves (or clears, when empty) your note on a calendar event. */
@@ -216,6 +223,7 @@ export async function completeTask(id: string): Promise<{ nextDate?: string }> {
   return mutate((doc) => {
     const t = findTask(doc, id);
     const now = new Date().toISOString();
+    (doc.completions ??= []).push({ taskId: t.id, projectId: t.projectId ?? t.clientId, at: now });
     const rule = parseRule(t.recurrence);
     if (rule) {
       t.dueDate = nextDue(rule, t.dueDate, todayKey());
@@ -233,6 +241,9 @@ export async function reopenTask(id: string): Promise<void> {
     const t = findTask(doc, id);
     const when = t.completedAt;
     t.completedAt = null;
+    // It no longer counts as done on the Heatmap.
+    const last = (doc.completions ?? []).map((c) => c.taskId).lastIndexOf(id);
+    if (last >= 0) doc.completions!.splice(last, 1);
     // Bring back subtasks that were completed along with it.
     doc.tasks.filter((s) => s.parentId === id && s.completedAt === when).forEach((s) => (s.completedAt = null));
   });
@@ -433,4 +444,160 @@ export async function logPlanBlock(id: string, logged: boolean): Promise<void> {
 /** Everything the app holds, for a downloadable backup. */
 export async function exportAll() {
   return { exportedAt: new Date().toISOString(), ...(await readDoc()) };
+}
+
+// ---------- Work log ----------
+
+const projectExists = (doc: Doc, id: string) => doc.projects.some((p) => p.id === id) || doc.clients.some((c) => c.id === id);
+
+function cleanText(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (!t) throw new Error('Write what you did first.');
+  return t.slice(0, 1000);
+}
+
+/** Adds a line to a project's work log (now, unless another time is given). */
+export async function addWorkLog(projectId: string, text: string, at?: string): Promise<string> {
+  const line = cleanText(text);
+  const when = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : new Date().toISOString();
+  return mutate((doc) => {
+    if (!projectExists(doc, projectId)) throw new Error('That project no longer exists.');
+    const id = newId('log');
+    (doc.worklog ??= []).push({ id, projectId, at: when, text: line, createdAt: new Date().toISOString() });
+    return id;
+  });
+}
+
+export async function updateWorkLog(id: string, text: string): Promise<void> {
+  const line = cleanText(text);
+  await mutate((doc) => {
+    const entry = doc.worklog?.find((e) => e.id === id);
+    if (!entry) throw new Error('That entry was already removed.');
+    entry.text = line;
+  });
+}
+
+export async function removeWorkLog(id: string): Promise<void> {
+  await mutate((doc) => {
+    doc.worklog = (doc.worklog ?? []).filter((e) => e.id !== id);
+  });
+}
+
+/**
+ * Finds a project by id, or by name ("Hopewell", "Eclipse › SWOMP", or a
+ * client's name for its own tasks), optionally narrowed to one client.
+ */
+export function resolveProject(doc: Doc, ref: { projectId?: string; project?: string; client?: string }): string {
+  if (ref.projectId && projectExists(doc, ref.projectId)) return ref.projectId;
+  const norm = (s: string) => s.toLowerCase().replace(/\s*[›>]\s*/g, ' › ').replace(/\s+/g, ' ').trim();
+  const want = norm(ref.project ?? '');
+  if (!want) throw new Error('No project given.');
+  const clientWant = ref.client ? norm(ref.client) : '';
+  const clients = doc.clients.filter((c) => !clientWant || norm(c.name) === clientWant);
+  const allowed = new Set(clients.map((c) => c.id));
+  const byId = new Map(doc.projects.map((p) => [p.id, p]));
+  const fullName = (id: string) => {
+    const names: string[] = [];
+    for (let cur = byId.get(id), i = 0; cur && i < 10; cur = cur.parentId ? byId.get(cur.parentId) : undefined, i++) names.unshift(cur.name);
+    return names.join(' › ');
+  };
+  const matches = doc.projects.filter((p) => allowed.has(p.clientId) && (norm(p.name) === want || norm(fullName(p.id)) === want)).map((p) => p.id);
+  if (!matches.length) matches.push(...clients.filter((c) => norm(c.name) === want).map((c) => c.id));
+  if (matches.length === 1) return matches[0];
+  throw new Error(matches.length ? `More than one project is called "${ref.project}"; add the client.` : `No project called "${ref.project}".`);
+}
+
+interface InboxItem {
+  type?: 'worklog' | 'task';
+  projectId?: string;
+  project?: string;
+  client?: string;
+  /** worklog */
+  text?: string;
+  at?: string;
+  /** task */
+  title?: string;
+  section?: 'todo' | 'waiting';
+  dueDate?: string;
+  notes?: string;
+  flagged?: boolean;
+}
+
+/**
+ * Mac copy only: picks up requests dropped into the "inbox" folder next to
+ * your data (this is how Claude adds work log entries and to-dos when you ask).
+ * Each file is one JSON request:
+ *   {"type":"worklog","project":"Hopewell","client":"Eerie Games","text":"…","at":"2026-12-19T19:59:00Z"}
+ *   {"type":"task","project":"Eclipse","client":"Stillfleet Studio","title":"…","section":"todo","dueDate":"2026-12-22"}
+ * ("projectId" works instead of project/client; "at", "section", "dueDate",
+ * "notes", "flagged" are optional). Done files are deleted; ones that can't be
+ * used move to inbox/failed with the reason beside them.
+ */
+let inboxRun: Promise<number> | null = null;
+
+export function applyInbox(): Promise<number> {
+  if (!process.env.DATA_FILE) return Promise.resolve(0);
+  // One pass at a time, so two page loads can't apply the same request twice.
+  inboxRun ??= runInbox(path.join(path.dirname(process.env.DATA_FILE), 'inbox')).finally(() => (inboxRun = null));
+  return inboxRun;
+}
+
+async function runInbox(dir: string): Promise<number> {
+  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith('.json')).sort();
+  let applied = 0;
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const taken = `${file}.taking`;
+    // Claim the file first; if that fails, something else already has it.
+    if (!(await fs.rename(file, taken).then(() => true, () => false))) continue;
+    try {
+      const item = JSON.parse(await fs.readFile(taken, 'utf8')) as InboxItem;
+      const projectId = resolveProject(await readDoc(), item);
+      if (item.type === 'worklog') await addWorkLog(projectId, String(item.text ?? ''), item.at);
+      else if (item.type === 'task') {
+        await createTask({
+          title: String(item.title ?? ''),
+          projectId,
+          section: item.section === 'waiting' ? 'waiting' : 'todo',
+          dueDate: item.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate) ? item.dueDate : undefined,
+          notes: item.notes ? String(item.notes) : undefined,
+          flagged: !!item.flagged,
+        });
+      } else throw new Error(`Unknown request type "${item.type}".`);
+      await fs.unlink(taken);
+      applied++;
+    } catch (err) {
+      await fs.mkdir(path.join(dir, 'failed'), { recursive: true });
+      await fs.rename(taken, path.join(dir, 'failed', name)).catch(() => {});
+      await fs.writeFile(path.join(dir, 'failed', `${name}.error.txt`), `${(err as Error).message}\n`).catch(() => {});
+    }
+  }
+  return applied;
+}
+
+// ---------- Heatmap ----------
+
+/** Everything that counts as work, per project and day: hours logged, work log entries, finished to-dos. */
+export async function heatEvents(): Promise<HeatEvent[]> {
+  const doc = await readDoc();
+  const events: HeatEvent[] = [];
+  const projectOf = new Map(doc.tasks.map((t) => [t.id, t.projectId ?? t.clientId]));
+  for (const b of doc.plan ?? []) {
+    const projectId = b.logged && b.taskId ? projectOf.get(b.taskId) : undefined;
+    if (projectId) events.push({ projectId, day: b.date, kind: 'hour' });
+  }
+  for (const e of doc.worklog ?? []) events.push({ projectId: e.projectId, day: zoned(new Date(e.at)).date, kind: 'log' });
+  const recorded = new Set<string>();
+  for (const c of doc.completions ?? []) {
+    recorded.add(c.taskId);
+    events.push({ projectId: c.projectId, day: zoned(new Date(c.at)).date, kind: 'done' });
+  }
+  // To-dos finished before completions were recorded (not counting subtasks that went with their parent).
+  const byId = new Map(doc.tasks.map((t) => [t.id, t]));
+  for (const t of doc.tasks) {
+    if (!t.completedAt || recorded.has(t.id)) continue;
+    if (t.parentId && byId.get(t.parentId)?.completedAt === t.completedAt) continue;
+    events.push({ projectId: t.projectId ?? t.clientId, day: zoned(new Date(t.completedAt)).date, kind: 'done' });
+  }
+  return events;
 }

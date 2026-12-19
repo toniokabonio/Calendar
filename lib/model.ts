@@ -69,10 +69,22 @@ export interface CalEvent {
   note?: string;
 }
 
+/** One line in a project's work log: what you did, and when. */
+export interface WorkLogEntry {
+  id: string;
+  /** The project (or, for a client's own tasks, the client) */
+  projectId: string;
+  /** When it happened (ISO time) */
+  at: string;
+  text: string;
+}
+
 export interface PlannerData {
   clients: Client[];
   projects: SubProject[];
   tasks: Task[];
+  /** Work log entries, newest first (only when tasks live in the app) */
+  worklog?: WorkLogEntry[];
   events: CalEvent[];
   /** 'app' = the app's own storage (editable); 'live' = read from Todoist; 'demo' = sample data */
   source: 'app' | 'live' | 'demo';
