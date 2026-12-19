@@ -1,0 +1,17 @@
+import { NextResponse } from 'next/server';
+import { hasDatabase } from '@/lib/db';
+import { exportAll } from '@/lib/store';
+import { todayKey } from '@/lib/time';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  if (!hasDatabase()) return NextResponse.json({ error: 'No database connected' }, { status: 400 });
+  const data = await exportAll();
+  return new NextResponse(JSON.stringify(data, null, 2), {
+    headers: {
+      'content-type': 'application/json',
+      'content-disposition': `attachment; filename="studio-planner-backup-${todayKey()}.json"`,
+    },
+  });
+}

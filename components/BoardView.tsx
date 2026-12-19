@@ -7,17 +7,34 @@ function byUrgency(a: Task, b: Task): number {
   return a.priority - b.priority;
 }
 
-function TaskLine({ task, today, subCount }: { task: Task; today: string; subCount: number }) {
+function TaskLine({ task, today, subCount, editable }: { task: Task; today: string; subCount: number; editable: boolean }) {
   const late = task.dueDate && task.dueDate < today && task.section === 'todo';
   const dueToday = task.dueDate === today;
   return (
-    <li className={`tline ${task.priority === 1 ? 'p1' : task.priority === 2 ? 'p2' : ''}`}>
-      <span className="prio-dot" aria-label={task.priority <= 2 ? `P${task.priority}` : undefined} />
-      <a href={task.url} target="_blank" rel="noreferrer" className="tline-title">
-        {task.title}
-        {task.recurring && <span className="recur"> ↻</span>}
-        {subCount > 0 && <span className="subcount"> +{subCount}</span>}
-      </a>
+    <li
+      className={`tline ${task.priority === 1 ? 'p1' : task.priority === 2 ? 'p2' : ''} ${editable ? 'editable' : ''}`}
+      data-task-id={editable ? task.id : undefined}
+      draggable={editable ? 'true' : undefined}
+    >
+      {editable ? (
+        <button className="check round" data-complete={task.id} aria-label="Complete task" />
+      ) : (
+        <span className="prio-dot" aria-label={task.priority <= 2 ? `P${task.priority}` : undefined} />
+      )}
+      {editable ? (
+        <span className="tline-title">
+          {task.title}
+          {task.recurring && <span className="recur"> ↻</span>}
+          {subCount > 0 && <span className="subcount"> +{subCount}</span>}
+          {!!task.commentCount && <span className="subcount"> 💬{task.commentCount}</span>}
+        </span>
+      ) : (
+        <a href={task.url} target="_blank" rel="noreferrer" className="tline-title">
+          {task.title}
+          {task.recurring && <span className="recur"> ↻</span>}
+          {subCount > 0 && <span className="subcount"> +{subCount}</span>}
+        </a>
+      )}
       {task.dueDate && (
         <span className={`tline-due ${late ? 'late' : ''} ${dueToday ? 'now' : ''}`}>{dueToday ? 'Today' : shortDate(task.dueDate).replace(/^\w+ /, '')}</span>
       )}
@@ -25,7 +42,21 @@ function TaskLine({ task, today, subCount }: { task: Task; today: string; subCou
   );
 }
 
-function ProjectCard({ name, tasks, client, today }: { name: string; tasks: Task[]; client: Client; today: string }) {
+function ProjectCard({
+  id,
+  name,
+  tasks,
+  client,
+  today,
+  editable,
+}: {
+  id: string;
+  name: string;
+  tasks: Task[];
+  client: Client;
+  today: string;
+  editable: boolean;
+}) {
   const top = tasks.filter((t) => !t.parentId);
   const subs = new Map<string, number>();
   tasks.forEach((t) => t.parentId && subs.set(t.parentId, (subs.get(t.parentId) ?? 0) + 1));
@@ -37,7 +68,11 @@ function ProjectCard({ name, tasks, client, today }: { name: string; tasks: Task
   const shown = todo.slice(0, 5);
 
   return (
-    <article className={`pcard ${top.length === 0 ? 'empty' : ''}`} style={{ '--c': client.color } as React.CSSProperties}>
+    <article
+      className={`pcard ${top.length === 0 ? 'empty' : ''}`}
+      style={{ '--c': client.color } as React.CSSProperties}
+      data-drop-project={editable ? id : undefined}
+    >
       <header className="pcard-head">
         <h3>{name}</h3>
         {p1 > 0 && <span className="pflag">P1 ×{p1}</span>}
@@ -48,9 +83,9 @@ function ProjectCard({ name, tasks, client, today }: { name: string; tasks: Task
         {next && <span className={`count next ${late ? 'late' : ''}`}>{late ? 'Overdue' : `Next ${next.dueDate === today ? 'today' : shortDate(next.dueDate!).replace(/^\w+ /, '')}`}</span>}
       </div>
       {shown.length > 0 && (
-        <ul className="tlist">
+        <ul className="tlist" data-drop-project={editable ? id : undefined} data-drop-section={editable ? 'todo' : undefined}>
           {shown.map((t) => (
-            <TaskLine key={t.id} task={t} today={today} subCount={subs.get(t.id) ?? 0} />
+            <TaskLine key={t.id} task={t} today={today} subCount={subs.get(t.id) ?? 0} editable={editable} />
           ))}
         </ul>
       )}
@@ -59,28 +94,34 @@ function ProjectCard({ name, tasks, client, today }: { name: string; tasks: Task
           <summary>{todo.length - shown.length} more to do</summary>
           <ul className="tlist">
             {todo.slice(shown.length).map((t) => (
-              <TaskLine key={t.id} task={t} today={today} subCount={subs.get(t.id) ?? 0} />
+              <TaskLine key={t.id} task={t} today={today} subCount={subs.get(t.id) ?? 0} editable={editable} />
             ))}
           </ul>
         </details>
       )}
       {waiting.length > 0 && (
-        <details className="more waiting">
+        <details className="more waiting" data-drop-project={editable ? id : undefined} data-drop-section={editable ? 'waiting' : undefined}>
           <summary>Waiting on others · {waiting.length}</summary>
           <ul className="tlist">
             {waiting.map((t) => (
-              <TaskLine key={t.id} task={t} today={today} subCount={subs.get(t.id) ?? 0} />
+              <TaskLine key={t.id} task={t} today={today} subCount={subs.get(t.id) ?? 0} editable={editable} />
             ))}
           </ul>
         </details>
       )}
       {top.length === 0 && <p className="pcard-empty">Nothing open</p>}
+      {editable && (
+        <button className="card-add" data-new-task="" data-project={id}>
+          ＋ Add task
+        </button>
+      )}
     </article>
   );
 }
 
 export function BoardView({ data }: { data: PlannerData }) {
   const today = todayKey();
+  const editable = data.source === 'app';
   return (
     <div className="board">
       <header className="page-head">
@@ -109,10 +150,10 @@ export function BoardView({ data }: { data: PlannerData }) {
               </header>
               <div className="client-cards">
                 {(direct.length > 0 || projects.length === 0) && (
-                  <ProjectCard name={projects.length ? 'General' : c.name} tasks={direct} client={c} today={today} />
+                  <ProjectCard id={c.id} name={projects.length ? 'General' : c.name} tasks={direct} client={c} today={today} editable={editable} />
                 )}
                 {projects.map((p) => (
-                  <ProjectCard key={p.id} name={p.name} tasks={data.tasks.filter((t) => t.projectId === p.id)} client={c} today={today} />
+                  <ProjectCard key={p.id} id={p.id} name={p.name} tasks={data.tasks.filter((t) => t.projectId === p.id)} client={c} today={today} editable={editable} />
                 ))}
               </div>
             </section>

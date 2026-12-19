@@ -41,16 +41,12 @@ function layout(items: Item[]): Placed[] {
   return placed;
 }
 
-function TaskChip({ task, client, project, compact }: { task: Task; client?: Client; project?: SubProject; compact?: boolean }) {
-  return (
-    <a
-      className={`task-chip ${task.section === 'waiting' ? 'waiting' : ''} ${task.priority === 1 ? 'p1' : ''}`}
-      style={{ '--c': client?.color ?? '#888' } as React.CSSProperties}
-      href={task.url}
-      target="_blank"
-      rel="noreferrer"
-      title={`${task.title}${project ? ` · ${project.name}` : client ? ` · ${client.name}` : ''}`}
-    >
+function TaskChip({ task, client, project, compact, editable }: { task: Task; client?: Client; project?: SubProject; compact?: boolean; editable?: boolean }) {
+  const className = `task-chip ${task.section === 'waiting' ? 'waiting' : ''} ${task.priority === 1 ? 'p1' : ''}`;
+  const style = { '--c': client?.color ?? '#888' } as React.CSSProperties;
+  const title = `${task.title}${project ? ` · ${project.name}` : client ? ` · ${client.name}` : ''}`;
+  const body = (
+    <>
       <span className="chip-title">
         {task.priority === 1 && <span className="pflag">P1</span>}
         {task.priority === 2 && <span className="pflag p2">P2</span>}
@@ -58,11 +54,25 @@ function TaskChip({ task, client, project, compact }: { task: Task; client?: Cli
         {task.recurring && <span className="recur" aria-label="Repeats"> ↻</span>}
       </span>
       {!compact && <span className="chip-meta">{project?.name ?? client?.name}</span>}
+    </>
+  );
+  if (editable) {
+    return (
+      <div className={`${className} editable`} style={style} title={title} data-task-id={task.id} draggable="true">
+        <button className="check" data-complete={task.id} aria-label="Complete task" />
+        <div className="chip-body">{body}</div>
+      </div>
+    );
+  }
+  return (
+    <a className={className} style={style} href={task.url} target="_blank" rel="noreferrer" title={title}>
+      {body}
     </a>
   );
 }
 
 export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: string }) {
+  const editable = data.source === 'app';
   const today = todayKey();
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const weekEnd = days[6];
@@ -141,7 +151,7 @@ export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: st
             {overdue.slice(0, 12).map((t) => (
               <div key={t.id} className="overdue-item">
                 <span className="overdue-date">{shortDate(t.dueDate!)}</span>
-                <TaskChip task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} compact />
+                <TaskChip task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} compact editable={editable} />
               </div>
             ))}
           </div>
@@ -171,12 +181,15 @@ export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: st
         <div className="cal-allday">
           <div className="gutter label">All day</div>
           {days.map((d) => (
-            <div key={d} className={`allday-cell ${d === today ? 'today' : ''}`}>
+            <div key={d} className={`allday-cell ${d === today ? 'today' : ''}`} data-drop-date={editable ? d : undefined}>
               {allDay[d].events.map((e) => (
                 <div key={e.id} className="allday-event" title={e.title}>{e.title}</div>
               ))}
+              {editable && (
+                <button className="cell-add" data-new-task="" data-date={d} aria-label="Add task on this day">＋</button>
+              )}
               {allDay[d].tasks.map((t) => (
-                <TaskChip key={t.id} task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} />
+                <TaskChip key={t.id} task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} editable={editable} />
               ))}
             </div>
           ))}
@@ -191,7 +204,13 @@ export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: st
             ))}
           </div>
           {days.map((d) => (
-            <div key={d} className={`day-col ${d === today ? 'today' : ''}`}>
+            <div
+              key={d}
+              className={`day-col ${d === today ? 'today' : ''}`}
+              data-drop-date={editable ? d : undefined}
+              data-drop-timed={editable ? '1' : undefined}
+              data-start-hour={startHour}
+            >
               {hours.map((h) => (
                 <div key={h} className="hour-line" style={{ top: (h - startHour) * HOUR_PX }} />
               ))}
@@ -213,22 +232,30 @@ export function WeekView({ data, weekStart }: { data: PlannerData; weekStart: st
                 }
                 const t = item.task;
                 const client = clientById.get(t.clientId);
-                return (
-                  <a
-                    key={item.id}
-                    href={t.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={`block task ${height <= 30 ? 'short' : ''} ${t.section === 'waiting' ? 'waiting' : ''} ${t.priority === 1 ? 'p1' : ''}`}
-                    style={{ ...style, '--c': client?.color ?? '#888' } as React.CSSProperties}
-                    title={`${t.title}\n${projectById.get(t.projectId)?.name ?? client?.name ?? ''}`}
-                  >
+                const cls = `block task ${height <= 30 ? 'short' : ''} ${t.section === 'waiting' ? 'waiting' : ''} ${t.priority === 1 ? 'p1' : ''}`;
+                const bstyle = { ...style, '--c': client?.color ?? '#888' } as React.CSSProperties;
+                const btitle = `${t.title}\n${projectById.get(t.projectId)?.name ?? client?.name ?? ''}`;
+                const inner = (
+                  <>
                     <span className="block-title">
                       {t.priority === 1 && <span className="pflag">P1</span>}
                       {t.title}
                       {t.recurring && <span className="recur"> ↻</span>}
                     </span>
                     {height > 30 && <span className="block-time">{formatMinutes(t.dueMinutes!)} · {projectById.get(t.projectId)?.name ?? client?.name}</span>}
+                  </>
+                );
+                if (editable) {
+                  return (
+                    <div key={item.id} className={`${cls} editable`} style={bstyle} title={btitle} data-task-id={t.id} draggable="true">
+                      <button className="check" data-complete={t.id} aria-label="Complete task" />
+                      {inner}
+                    </div>
+                  );
+                }
+                return (
+                  <a key={item.id} href={t.url} target="_blank" rel="noreferrer" className={cls} style={bstyle} title={btitle}>
+                    {inner}
                   </a>
                 );
               })}

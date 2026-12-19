@@ -1,0 +1,82 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import type { Priority, SectionKind } from '@/lib/model';
+import * as store from '@/lib/store';
+import { currentMode } from '@/lib/data';
+import { importFromTodoist, type ImportSummary } from '@/lib/importTodoist';
+import { hasDatabase } from '@/lib/db';
+
+type Result<T = undefined> = { ok: true; value?: T } | { ok: false; error: string };
+
+async function guard<T>(fn: () => Promise<T>): Promise<Result<T>> {
+  try {
+    if ((await currentMode()) !== 'app') return { ok: false, error: 'Import your Todoist data first (Settings).' };
+    const value = await fn();
+    revalidatePath('/', 'layout');
+    return { ok: true, value };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+}
+
+export interface TaskFields {
+  title?: string;
+  projectId?: string;
+  section?: SectionKind;
+  priority?: Priority;
+  dueDate?: string | null;
+  dueMinutes?: number | null;
+  durationMinutes?: number | null;
+  recurrence?: string | null;
+  notes?: string | null;
+  parentId?: string | null;
+}
+
+export async function getTaskAction(id: string) {
+  return guard(() => store.getTask(id));
+}
+
+export async function createTaskAction(fields: TaskFields & { title: string; projectId: string }) {
+  return guard(() => store.createTask(fields));
+}
+
+export async function updateTaskAction(id: string, fields: TaskFields) {
+  return guard(() => store.updateTask(id, fields));
+}
+
+export async function completeTaskAction(id: string) {
+  return guard(() => store.completeTask(id));
+}
+
+export async function reopenTaskAction(id: string) {
+  return guard(() => store.reopenTask(id));
+}
+
+export async function deleteTaskAction(id: string) {
+  return guard(() => store.deleteTask(id));
+}
+
+export async function addCommentAction(taskId: string, body: string) {
+  return guard(() => store.addComment(taskId, body));
+}
+
+export async function createProjectAction(clientId: string, name: string) {
+  return guard(() => store.createProject(clientId, name));
+}
+
+export async function createClientAction(name: string) {
+  return guard(() => store.createClient(name));
+}
+
+export async function importTodoistAction(): Promise<Result<ImportSummary>> {
+  try {
+    if (!hasDatabase()) return { ok: false, error: 'No database is connected yet.' };
+    if (!process.env.TODOIST_TOKEN) return { ok: false, error: 'TODOIST_TOKEN is not set.' };
+    const value = await importFromTodoist(process.env.TODOIST_TOKEN);
+    revalidatePath('/', 'layout');
+    return { ok: true, value };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+}

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { PlannerData } from '@/lib/model';
 import { authEnabled } from '@/lib/session';
 import { todayKey } from '@/lib/time';
+import { PlannerUI } from './PlannerUI';
 
 export function Shell({
   data,
@@ -10,7 +11,7 @@ export function Shell({
   children,
 }: {
   data: PlannerData;
-  active: 'week' | 'board';
+  active: 'week' | 'board' | 'settings';
   refreshHref: string;
   children: React.ReactNode;
 }) {
@@ -28,12 +29,20 @@ export function Shell({
           <div className="brand-mark" aria-hidden />
           <span>Studio Planner</span>
         </div>
+        {data.source === 'app' && (
+          <button className="new-task" data-new-task="">
+            <span aria-hidden>＋</span> New task <kbd>Q</kbd>
+          </button>
+        )}
         <nav className="nav">
           <Link href="/week" className={active === 'week' ? 'on' : ''}>
             <span className="nav-ico" aria-hidden>▦</span> Week
           </Link>
           <Link href="/board" className={active === 'board' ? 'on' : ''}>
             <span className="nav-ico" aria-hidden>▥</span> Clients
+          </Link>
+          <Link href="/settings" className={active === 'settings' ? 'on' : ''}>
+            <span className="nav-ico" aria-hidden>⚙︎</span> Settings
           </Link>
         </nav>
 
@@ -54,7 +63,7 @@ export function Shell({
         </div>
 
         <div className="sidebar-foot">
-          <div className={`source ${data.source}`}>{data.source === 'demo' ? 'Sample data' : 'Live from Todoist and Calendar'}</div>
+          <div className={`source ${data.source}`}>{data.source === 'demo' ? 'Sample data' : data.source === 'app' ? 'Your tasks + Calendar' : 'Live from Todoist and Calendar'}</div>
           <div className="foot-row">
             <span>Updated {loaded}</span>
             <Link href={refreshHref} prefetch={false}>Refresh</Link>
@@ -76,6 +85,7 @@ export function Shell({
         )}
         {children}
       </main>
+      <PlannerUI editable={data.source === 'app'} clients={data.clients} projects={data.projects} today={today} />
     </div>
   );
 }

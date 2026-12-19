@@ -2,9 +2,9 @@ import type { Client, Priority, SectionKind, SubProject, Task } from './model';
 import { clientColor } from './colors';
 import { zoned } from './time';
 
-const API = 'https://api.todoist.com/api/v1';
+const API = process.env.TODOIST_API_BASE || 'https://api.todoist.com/api/v1';
 
-interface TdProject {
+export interface TdProject {
   id: string;
   name: string;
   parent_id: string | null;
@@ -13,17 +13,18 @@ interface TdProject {
   is_inbox_project?: boolean;
   is_archived?: boolean;
 }
-interface TdSection {
+export interface TdSection {
   id: string;
   name: string;
   project_id: string;
 }
-interface TdDue {
+export interface TdDue {
+  string?: string;
   date: string;
   datetime?: string | null;
   is_recurring?: boolean;
 }
-interface TdTask {
+export interface TdTask {
   id: string;
   content: string;
   project_id: string;
@@ -33,9 +34,12 @@ interface TdTask {
   due: TdDue | null;
   duration: { amount: number; unit: 'minute' | 'day' } | null;
   checked?: boolean;
+  description?: string;
+  note_count?: number;
+  child_order?: number;
 }
 
-async function getAll<T>(path: string, token: string): Promise<T[]> {
+export async function getAll<T>(path: string, token: string): Promise<T[]> {
   const out: T[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < 50; page++) {
@@ -56,7 +60,7 @@ async function getAll<T>(path: string, token: string): Promise<T[]> {
   return out;
 }
 
-function parseDue(due: TdDue): { dueDate: string; dueMinutes?: number } {
+export function parseDue(due: TdDue): { dueDate: string; dueMinutes?: number } {
   const raw = due.datetime || due.date;
   if (raw.length <= 10) return { dueDate: raw };
   // A fixed instant ("…Z" or with an offset) is converted; a floating time is already local.

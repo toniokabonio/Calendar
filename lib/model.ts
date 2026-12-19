@@ -29,7 +29,12 @@ export interface Task {
   dueMinutes?: number;
   durationMinutes?: number;
   recurring: boolean;
+  /** Repeat rule as written, e.g. "every other day" */
+  recurrence?: string;
   parentId?: string;
+  notes?: string;
+  commentCount?: number;
+  /** Link to the task in Todoist (read-only mode only) */
   url?: string;
 }
 
@@ -51,7 +56,8 @@ export interface PlannerData {
   projects: SubProject[];
   tasks: Task[];
   events: CalEvent[];
-  source: 'live' | 'demo';
+  /** 'app' = the app's own database (editable); 'live' = read from Todoist; 'demo' = sample data */
+  source: 'app' | 'live' | 'demo';
   warnings: string[];
   loadedAt: string;
 }

@@ -3,24 +3,45 @@ import type { PlannerData } from './model';
 import { loadTodoist } from './todoist';
 import { loadCalendars } from './calendar';
 import { demoData } from './demo';
+import { hasDatabase } from './db';
+import { loadStore, storeHasData } from './store';
 
-export function isDemo(): boolean {
-  return process.env.DEMO === '1' || !process.env.TODOIST_TOKEN;
+export type Mode = 'app' | 'live' | 'demo';
+
+/** Where tasks come from: the app's own database once something is in it, else Todoist, else sample data. */
+export async function currentMode(): Promise<Mode> {
+  if (process.env.DEMO === '1') return 'demo';
+  if (hasDatabase() && (await storeHasData())) return 'app';
+  if (process.env.TODOIST_TOKEN) return 'live';
+  return 'demo';
 }
 
-/** Loads tasks from Todoist and events between two local dates from Google Calendar. */
 export async function loadPlanner(fromKey: string, toKey: string): Promise<PlannerData> {
-  if (isDemo()) return demoData();
-
   const warnings: string[] = [];
+  let mode: Mode;
+  try {
+    mode = await currentMode();
+  } catch (err) {
+    warnings.push(`Couldn't reach the database: ${(err as Error).message}`);
+    mode = process.env.TODOIST_TOKEN ? 'live' : 'demo';
+  }
+  if (mode === 'demo') return { ...demoData(), warnings };
+
   const urls = (process.env.GCAL_ICS_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const [todo, cal] = await Promise.all([
-    loadTodoist(process.env.TODOIST_TOKEN!).catch((err: Error) => {
-      warnings.push(`Couldn't read Todoist: ${err.message}`);
-      return { clients: [], projects: [], tasks: [] };
-    }),
+  const tasksPromise =
+    mode === 'app'
+      ? loadStore().catch((err: Error) => {
+          warnings.push(`Couldn't read your tasks: ${err.message}`);
+          return { clients: [], projects: [], tasks: [] };
+        })
+      : loadTodoist(process.env.TODOIST_TOKEN!).catch((err: Error) => {
+          warnings.push(`Couldn't read Todoist: ${err.message}`);
+          return { clients: [], projects: [], tasks: [] };
+        });
+  const [tasks, cal] = await Promise.all([
+    tasksPromise,
     urls.length ? loadCalendars(urls, fromKey, toKey) : Promise.resolve({ events: [], warnings: [] }),
   ]);
   warnings.push(...cal.warnings);
-  return { ...todo, events: cal.events, source: 'live', warnings, loadedAt: new Date().toISOString() };
+  return { ...tasks, events: cal.events, source: mode, warnings, loadedAt: new Date().toISOString() };
 }
