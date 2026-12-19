@@ -23,6 +23,7 @@ import { parseRule } from '@/lib/recurrence';
 import { formatMinutes, shortDate } from '@/lib/time';
 import type { TaskDetail } from '@/lib/store';
 import { urgency } from '@/lib/urgency';
+import { JoinLink } from './JoinLink';
 
 const HOUR_PX = 48;
 
@@ -79,6 +80,30 @@ function eventWhen(e: CalEvent): string {
   return day(s) === day(en) ? `${day(s)}, ${time(s)}–${time(en)}` : `${day(s)}, ${time(s)} – ${day(en)}, ${time(en)}`;
 }
 
+const URL_RE = /(https?:\/\/[^\s<>"]*[^\s<>".,)\]])/g;
+
+/** Text with its web addresses turned into short clickable links. */
+function Linkified({ text }: { text: string }) {
+  const parts = text.split(URL_RE);
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <a key={i} href={part} target="_blank" rel="noreferrer" className="ev-link" data-external="" title={part}>
+            {(() => {
+              const u = new URL(part);
+              const short = `${u.hostname.replace(/^www\./, '')}${u.pathname === '/' ? '' : u.pathname}`;
+              return short.length > 40 ? `${short.slice(0, 39)}…` : short;
+            })()}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 function EventDetails({
   event,
   editable,
@@ -113,14 +138,26 @@ function EventDetails({
         <span className="peek-proj"><span className="swatch event-swatch" />{event.calendar}</span>
         <span>{eventWhen(event)}</span>
       </div>
-      {event.location && (
+      {event.meeting && (
+        <div className="peek-join">
+          <JoinLink meeting={event.meeting} big />
+          <span className="join-url">{event.meeting.url.replace(/^https:\/\//, '').slice(0, 42)}</span>
+        </div>
+      )}
+      {event.location && event.location !== event.meeting?.url && (
         <div className="peek-meta">
-          <span>📍 {/^https?:\/\//.test(event.location) ? <a href={event.location} target="_blank" rel="noreferrer" className="ev-link">{event.location}</a> : event.location}</span>
+          <span>📍 <Linkified text={event.location} /></span>
         </div>
       )}
       <div className="peek-section">
         <div className="peek-label">From Google Calendar</div>
-        {event.description ? <p className={`peek-notes ${large ? 'tall' : ''}`}>{event.description}</p> : <p className="peek-empty">No description</p>}
+        {event.description ? (
+          <p className={`peek-notes ${large ? 'tall' : ''}`}>
+            <Linkified text={event.description} />
+          </p>
+        ) : (
+          <p className="peek-empty">No description</p>
+        )}
       </div>
       <div className="peek-section">
         <div className="peek-label">Your notes</div>
@@ -313,6 +350,8 @@ export function PlannerUI({
     if (!editable) return;
     const onClick = (e: MouseEvent) => {
       const target = e.target as Element;
+      // Links (meeting Join buttons, links in descriptions) just open.
+      if (target.closest('a[data-external]')) return;
       const done = target.closest('[data-complete]');
       if (done) {
         e.preventDefault();

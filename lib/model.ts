@@ -58,6 +58,8 @@ export interface CalEvent {
   location?: string;
   url?: string;
   description?: string;
+  /** Video call link found in the event (Google Meet, Zoom, Teams, Webex) */
+  meeting?: { url: string; label: string };
   /** Real start and end of the whole event (an event split across days keeps these) */
   startsAt?: string;
   endsAt?: string;

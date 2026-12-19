@@ -607,3 +607,22 @@ body.dragging .plan-quick-area { color: transparent; border-color: transparent; 
 
 .skeleton.body { height: 70vh; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* ---------- Join meeting links ---------- */
+.join-btn {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  font: 650 10.5px var(--font); color: #fff; background: #1a73e8; border-radius: 5px; padding: 2px 7px;
+  text-decoration: none; cursor: pointer; white-space: nowrap; line-height: 1.4;
+}
+.join-btn:hover { background: #1765cc; }
+.join-btn.compact { padding: 0 5px; font-size: 9px; }
+.join-btn.big { font-size: 13px; padding: 7px 14px; border-radius: 8px; }
+.block.event .join-btn { position: absolute; top: 3px; right: 4px; }
+.block.event.short .join-btn { top: 2px; }
+.block.event:has(.join-btn) .block-title { padding-right: 44px; }
+.block.event.short:has(.join-btn) .block-title { padding-right: 18px; }
+.allday-event { position: relative; }
+.allday-event .join-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+.plan-event { display: inline-flex; align-items: center; gap: 6px; }
+.peek-join { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.join-url { font-size: 11px; color: var(--ink-3); }

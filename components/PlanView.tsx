@@ -4,6 +4,7 @@ import type { PlanBlock } from '@/lib/store';
 import { addDays, formatMinutes, shortDate, todayKey, zoned } from '@/lib/time';
 import { isPriority, priorityFirst, urgencyClass } from '@/lib/urgency';
 import { QuickBlock, QuickHour } from './PlanQuick';
+import { JoinLink } from './JoinLink';
 
 const FIRST_HOUR = 7;
 const LAST_HOUR = 21; // the last hour row starts at 9pm
@@ -141,7 +142,10 @@ export function PlanView({
           {allDay.length > 0 && (
             <div className="plan-allday">
               {allDay.map((e) => (
-                <span key={e.id} className="plan-event" data-event-id={e.id}>{e.title}</span>
+                <span key={e.id} className="plan-event" data-event-id={e.id}>
+                  {e.title}
+                  <JoinLink meeting={e.meeting} />
+                </span>
               ))}
             </div>
           )}
@@ -155,6 +159,7 @@ export function PlanView({
                   {evs.map((e) => (
                     <span key={e.id} className="plan-event" data-event-id={e.id}>
                       {e.title} <small>{formatMinutes(e.startMinutes)}–{formatMinutes(e.endMinutes)}</small>
+                      <JoinLink meeting={e.meeting} />
                     </span>
                   ))}
                   {inHour.map((b) => {

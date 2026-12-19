@@ -1,4 +1,5 @@
 import { NavLink as Link } from './NavLink';
+import { JoinLink } from './JoinLink';
 import type { CalEvent, Client, PlannerData, SubProject, Task } from '@/lib/model';
 import { addDays, dayLabel, formatMinutes, shortDate, todayKey, zoned } from '@/lib/time';
 import { isPriority, priorityFirst, urgencyClass } from '@/lib/urgency';
@@ -190,6 +191,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
                 <div key={e.id} className="allday-event" title={e.title} data-event-id={e.id}>
                   {e.title}
                   {e.note && <span className="has-note" aria-label="Has your notes"> ✎</span>}
+                  <JoinLink meeting={e.meeting} compact />
                 </div>
               ))}
               {editable && (
@@ -237,6 +239,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
                         {e.note && <span className="has-note" aria-label="Has your notes"> ✎</span>}
                       </span>
                       {height > 30 && <span className="block-time">{formatMinutes(e.startMinutes)}–{formatMinutes(e.endMinutes)}</span>}
+                      <JoinLink meeting={e.meeting} compact={height <= 30} />
                     </div>
                   );
                 }
