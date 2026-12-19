@@ -11,7 +11,7 @@ export function Shell({
   children,
 }: {
   data: PlannerData;
-  active: 'week' | 'board' | 'waiting' | 'load' | 'settings';
+  active: 'week' | 'plan' | 'board' | 'waiting' | 'load' | 'settings';
   refreshHref: string;
   children: React.ReactNode;
 }) {
@@ -38,6 +38,9 @@ export function Shell({
         <nav className="nav">
           <Link href="/week" className={active === 'week' ? 'on' : ''}>
             <span className="nav-ico" aria-hidden>▦</span> Week
+          </Link>
+          <Link href="/plan" className={active === 'plan' ? 'on' : ''}>
+            <span className="nav-ico" aria-hidden>◷</span> Hourly builder
           </Link>
           <Link href="/board" className={active === 'board' ? 'on' : ''}>
             <span className="nav-ico" aria-hidden>▥</span> Clients

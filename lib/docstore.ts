@@ -32,6 +32,9 @@ export interface TaskRec {
 }
 export interface CommentRec { id: string; taskId: string; body: string; postedAt: string; todoistId?: string }
 
+/** One hour of the day you planned to spend on a task (Hourly builder). */
+export interface PlanRec { id: string; date: string; hour: number; taskId: string; logged?: boolean; logLine?: string; createdAt: string }
+
 export interface Doc {
   version: 1;
   clients: ClientRec[];
@@ -40,6 +43,7 @@ export interface Doc {
   comments: CommentRec[];
   /** Your notes on Google Calendar events, by event occurrence */
   eventNotes?: Record<string, { text: string; updatedAt: string }>;
+  plan?: PlanRec[];
   lastBackup?: string;
 }
 

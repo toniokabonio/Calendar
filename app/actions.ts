@@ -70,6 +70,22 @@ export async function reorderProjectsAction(clientId: string, ids: string[]) {
   return guard(() => store.reorderProjects(clientId, ids));
 }
 
+export async function planAddAction(date: string, hour: number, taskId: string) {
+  return guard(() => store.addPlanBlock(date, hour, taskId));
+}
+
+export async function planMoveAction(id: string, date: string, hour: number) {
+  return guard(() => store.movePlanBlock(id, date, hour));
+}
+
+export async function planRemoveAction(id: string) {
+  return guard(() => store.removePlanBlock(id));
+}
+
+export async function planLogAction(id: string, logged: boolean) {
+  return guard(() => store.logPlanBlock(id, logged));
+}
+
 export async function saveEventNoteAction(key: string, text: string) {
   return guard(() => store.setEventNote(key, text));
 }

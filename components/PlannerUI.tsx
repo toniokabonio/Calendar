@@ -10,6 +10,10 @@ import {
   deleteTaskAction,
   getTaskAction,
   reopenTaskAction,
+  planAddAction,
+  planLogAction,
+  planMoveAction,
+  planRemoveAction,
   reorderProjectsAction,
   setProjectFlagAction,
   saveEventNoteAction,
@@ -326,6 +330,29 @@ export function PlannerUI({
         });
         return;
       }
+      const log = target.closest('[data-plan-log]');
+      if (log) {
+        e.preventDefault();
+        e.stopPropagation();
+        const on = !log.getAttribute('data-logged');
+        log.classList.toggle('on', on);
+        planLogAction(log.getAttribute('data-plan-log')!, on).then((res) => {
+          showToast({ text: res.ok ? (on ? 'Logged 1 hour in the notes' : 'Removed that hour from the notes') : res.error });
+          refresh();
+        });
+        return;
+      }
+      const unplan = target.closest('[data-plan-remove]');
+      if (unplan) {
+        e.preventDefault();
+        e.stopPropagation();
+        unplan.closest('[data-plan-id]')?.classList.add('is-done');
+        planRemoveAction(unplan.getAttribute('data-plan-remove')!).then((res) => {
+          if (!res.ok) showToast({ text: res.error });
+          refresh();
+        });
+        return;
+      }
       const flag = target.closest('[data-project-flag]');
       if (flag) {
         e.preventDefault();
@@ -396,7 +423,9 @@ export function PlannerUI({
     };
 
     let dragId: string | null = null;
-    const zoneOf = (el: Element | null) => el?.closest('[data-drop-date], [data-drop-project]') as HTMLElement | null;
+    let planId: string | null = null;
+    const zoneOf = (el: Element | null) =>
+      el?.closest('[data-drop-date], [data-drop-project], [data-drop-hour], [data-drop-unplan]') as HTMLElement | null;
     // Reordering projects on the Clients board, by the handle on each card.
     let projDrag: { id: string; client: string } | null = null;
     const clearMarks = () => document.querySelectorAll('.reorder-before, .reorder-after').forEach((n) => n.classList.remove('reorder-before', 'reorder-after'));
@@ -423,6 +452,7 @@ export function PlannerUI({
       const t = (e.target as Element).closest('[data-task-id][draggable="true"]');
       if (!t) return;
       dragId = t.getAttribute('data-task-id');
+      planId = t.getAttribute('data-plan-id');
       e.dataTransfer?.setData('text/plain', dragId ?? '');
       if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
       document.body.classList.add('dragging');
@@ -439,12 +469,14 @@ export function PlannerUI({
       if (!dragId) return;
       const zone = zoneOf(e.target as Element);
       if (!zone) return;
+      if (zone.dataset.dropUnplan && !planId) return;
       e.preventDefault();
       document.querySelectorAll('.drop-hover').forEach((n) => n !== zone && n.classList.remove('drop-hover'));
       zone.classList.add('drop-hover');
     };
     const onDragEnd = () => {
       dragId = null;
+      planId = null;
       projDrag = null;
       clearMarks();
       document.querySelectorAll('.reordering').forEach((n) => n.classList.remove('reordering'));
@@ -452,6 +484,27 @@ export function PlannerUI({
       document.querySelectorAll('.drop-hover').forEach((n) => n.classList.remove('drop-hover'));
     };
     const onDrop = async (e: DragEvent) => {
+      if (dragId) {
+        const zone = zoneOf(e.target as Element);
+        if (zone && (zone.dataset.dropHour || zone.dataset.dropUnplan)) {
+          const id = dragId;
+          const pid = planId;
+          onDragEnd();
+          e.preventDefault();
+          let res;
+          if (zone.dataset.dropUnplan) {
+            if (!pid) return;
+            res = await planRemoveAction(pid);
+          } else {
+            const hour = Number(zone.dataset.dropHour);
+            const date = zone.dataset.planDate!;
+            res = pid ? await planMoveAction(pid, date, hour) : await planAddAction(date, hour, id);
+          }
+          if (!res.ok) showToast({ text: res.error });
+          refresh();
+          return;
+        }
+      }
       if (projDrag) {
         const moving = projDrag;
         const z = reorderZone(e);

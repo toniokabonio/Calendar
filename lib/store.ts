@@ -292,6 +292,113 @@ export async function reorderProjects(clientId: string, ids: string[]): Promise<
   });
 }
 
+// ---------- Hourly builder ----------
+
+export interface PlanBlock {
+  id: string;
+  date: string;
+  hour: number;
+  taskId: string;
+  logged: boolean;
+  title: string;
+  clientId: string;
+  projectName: string;
+  done: boolean;
+  flagged: boolean;
+}
+
+export async function getPlan(date: string): Promise<{ blocks: PlanBlock[]; loggedByTask: Record<string, number> }> {
+  const doc = await readDoc();
+  const view = viewOf({ ...doc, tasks: [] });
+  const projectName = new Map(view.projects.map((p) => [p.id, p.name]));
+  const clientName = new Map(doc.clients.map((c) => [c.id, c.name]));
+  const tasks = new Map(doc.tasks.map((t) => [t.id, t]));
+  const loggedByTask: Record<string, number> = {};
+  for (const b of doc.plan ?? []) if (b.logged) loggedByTask[b.taskId] = (loggedByTask[b.taskId] ?? 0) + 1;
+  const blocks = (doc.plan ?? [])
+    .filter((b) => b.date === date && tasks.has(b.taskId))
+    .sort((a, b) => a.hour - b.hour || a.createdAt.localeCompare(b.createdAt))
+    .map((b) => {
+      const t = tasks.get(b.taskId)!;
+      return {
+        id: b.id,
+        date: b.date,
+        hour: b.hour,
+        taskId: b.taskId,
+        logged: !!b.logged,
+        title: t.title,
+        clientId: t.clientId,
+        projectName: (t.projectId && projectName.get(t.projectId)) || clientName.get(t.clientId) || '',
+        done: !!t.completedAt,
+        flagged: !!t.flagged,
+      };
+    });
+  return { blocks, loggedByTask };
+}
+
+const validHour = (h: number) => Number.isInteger(h) && h >= 0 && h <= 23;
+
+export async function addPlanBlock(date: string, hour: number, taskId: string): Promise<string> {
+  if (!validHour(hour)) throw new Error('That hour is outside the day');
+  return mutate((doc) => {
+    findTask(doc, taskId);
+    const id = newId('h');
+    (doc.plan ??= []).push({ id, date, hour, taskId, createdAt: new Date().toISOString() });
+    return id;
+  });
+}
+
+export async function movePlanBlock(id: string, date: string, hour: number): Promise<void> {
+  if (!validHour(hour)) throw new Error('That hour is outside the day');
+  await mutate((doc) => {
+    const b = doc.plan?.find((x) => x.id === id);
+    if (!b) throw new Error('That block no longer exists');
+    b.date = date;
+    b.hour = hour;
+  });
+}
+
+export async function removePlanBlock(id: string): Promise<void> {
+  await mutate((doc) => {
+    doc.plan = (doc.plan ?? []).filter((x) => x.id !== id);
+  });
+}
+
+function hourLabel(h: number) {
+  const f = (x: number) => `${x % 12 === 0 ? 12 : x % 12}${x < 12 || x === 24 ? 'am' : 'pm'}`;
+  return `${f(h)}–${f(h + 1)}`;
+}
+
+/**
+ * Marks an hour as worked (or not). Worked hours are written into the task's
+ * notes as a line like "Worked 1h · Sat Dec 19, 1pm–2pm".
+ */
+export async function logPlanBlock(id: string, logged: boolean): Promise<void> {
+  await mutate((doc) => {
+    const b = doc.plan?.find((x) => x.id === id);
+    if (!b) throw new Error('That block no longer exists');
+    const t = findTask(doc, b.taskId);
+    if (logged && !b.logged) {
+      const [y, m, d] = b.date.split('-').map(Number);
+      const day = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const line = `Worked 1h · ${day}, ${hourLabel(b.hour)}`;
+      t.notes = t.notes ? `${t.notes}\n${line}` : line;
+      b.logLine = line;
+      b.logged = true;
+    } else if (!logged && b.logged) {
+      if (b.logLine && t.notes) {
+        const lines = t.notes.split('\n');
+        const i = lines.lastIndexOf(b.logLine);
+        if (i >= 0) lines.splice(i, 1);
+        t.notes = lines.join('\n').trim() || null;
+      }
+      b.logged = false;
+      b.logLine = undefined;
+    }
+    t.updatedAt = new Date().toISOString();
+  });
+}
+
 /** Everything the app holds, for a downloadable backup. */
 export async function exportAll() {
   return { exportedAt: new Date().toISOString(), ...(await readDoc()) };
