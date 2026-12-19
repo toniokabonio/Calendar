@@ -3,15 +3,15 @@ import type { PlannerData } from './model';
 import { loadTodoist } from './todoist';
 import { loadCalendars } from './calendar';
 import { demoData } from './demo';
-import { hasDatabase } from './db';
+import { hasStorage } from './docstore';
 import { loadStore, storeHasData } from './store';
 
 export type Mode = 'app' | 'live' | 'demo';
 
-/** Where tasks come from: the app's own database once something is in it, else Todoist, else sample data. */
+/** Where tasks come from: the app's own storage once something is in it, else Todoist, else sample data. */
 export async function currentMode(): Promise<Mode> {
   if (process.env.DEMO === '1') return 'demo';
-  if (hasDatabase() && (await storeHasData())) return 'app';
+  if (hasStorage() && (await storeHasData())) return 'app';
   if (process.env.TODOIST_TOKEN) return 'live';
   return 'demo';
 }
@@ -22,7 +22,7 @@ export async function loadPlanner(fromKey: string, toKey: string): Promise<Plann
   try {
     mode = await currentMode();
   } catch (err) {
-    warnings.push(`Couldn't reach the database: ${(err as Error).message}`);
+    warnings.push(`Couldn't reach storage: ${(err as Error).message}`);
     mode = process.env.TODOIST_TOKEN ? 'live' : 'demo';
   }
   if (mode === 'demo') return { ...demoData(), warnings };

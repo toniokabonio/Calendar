@@ -1,7 +1,7 @@
 import { Shell } from '@/components/Shell';
 import { ImportButton } from '@/components/ImportButton';
 import { loadPlanner } from '@/lib/data';
-import { hasDatabase } from '@/lib/db';
+import { hasStorage } from '@/lib/docstore';
 import { addDays, todayKey } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,7 @@ export const metadata = { title: 'Settings · Studio Planner' };
 export default async function SettingsPage() {
   const today = todayKey();
   const data = await loadPlanner(today, addDays(today, 1));
-  const db = hasDatabase();
+  const db = hasStorage();
   const hasToken = !!process.env.TODOIST_TOKEN;
   const calendars = (process.env.GCAL_ICS_URLS || '').split(',').filter((s) => s.trim()).length;
 
@@ -33,7 +33,7 @@ export default async function SettingsPage() {
                   ? 'Read from Todoist. Copy them into the app below to start editing here.'
                   : 'Sample data. Add your Todoist token in Vercel to see your own tasks.'}
             </li>
-            <li className={db ? 'ok' : 'todo'}>{db ? 'Database connected' : 'No database connected yet'}</li>
+            <li className={db ? 'ok' : 'todo'}>{db ? 'Storage connected' : 'No storage connected yet'}</li>
             <li className={hasToken ? 'ok' : 'todo'}>{hasToken ? 'Todoist token set' : 'No Todoist token'}</li>
             <li className={calendars ? 'ok' : 'todo'}>
               {calendars ? `${calendars} Google Calendar${calendars > 1 ? 's' : ''} connected (read only)` : 'No calendar connected'}
@@ -51,7 +51,7 @@ export default async function SettingsPage() {
           {db && hasToken ? (
             <ImportButton again={data.source === 'app'} />
           ) : (
-            <p className="muted">Needs a connected database and a Todoist token first.</p>
+            <p className="muted">Needs connected storage and a Todoist token first.</p>
           )}
         </section>
 

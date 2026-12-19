@@ -5,7 +5,7 @@ import type { Priority, SectionKind } from '@/lib/model';
 import * as store from '@/lib/store';
 import { currentMode } from '@/lib/data';
 import { importFromTodoist, type ImportSummary } from '@/lib/importTodoist';
-import { hasDatabase } from '@/lib/db';
+import { hasStorage } from '@/lib/docstore';
 
 type Result<T = undefined> = { ok: true; value?: T } | { ok: false; error: string };
 
@@ -71,7 +71,7 @@ export async function createClientAction(name: string) {
 
 export async function importTodoistAction(): Promise<Result<ImportSummary>> {
   try {
-    if (!hasDatabase()) return { ok: false, error: 'No database is connected yet.' };
+    if (!hasStorage()) return { ok: false, error: 'No storage is connected yet.' };
     if (!process.env.TODOIST_TOKEN) return { ok: false, error: 'TODOIST_TOKEN is not set.' };
     const value = await importFromTodoist(process.env.TODOIST_TOKEN);
     revalidatePath('/', 'layout');

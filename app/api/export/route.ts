@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import { hasDatabase } from '@/lib/db';
+import { hasStorage } from '@/lib/docstore';
 import { exportAll } from '@/lib/store';
 import { todayKey } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  if (!hasDatabase()) return NextResponse.json({ error: 'No database connected' }, { status: 400 });
+  if (!hasStorage()) return NextResponse.json({ error: 'No storage connected' }, { status: 400 });
   const data = await exportAll();
   return new NextResponse(JSON.stringify(data, null, 2), {
     headers: {

@@ -56,7 +56,7 @@ export interface PlannerData {
   projects: SubProject[];
   tasks: Task[];
   events: CalEvent[];
-  /** 'app' = the app's own database (editable); 'live' = read from Todoist; 'demo' = sample data */
+  /** 'app' = the app's own storage (editable); 'live' = read from Todoist; 'demo' = sample data */
   source: 'app' | 'live' | 'demo';
   warnings: string[];
   loadedAt: string;
