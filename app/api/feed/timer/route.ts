@@ -13,7 +13,7 @@ let announced = false;
 export async function GET(req: NextRequest) {
   if (!announced) {
     announced = true;
-    console.log(`Timer feed ready (store: ${timerBackend()})`);
+    console.log(`Timer feed ready (store: ${timerBackend()}; cache env: ${Object.keys(process.env).filter((k) => /CACHE/i.test(k)).join(",") || "none"})`);
   }
   if (!feedKeyOk(req.headers.get('x-feed-key'))) return new NextResponse('Not found', { status: 404 });
   return text(timerFeedText(await readTimer()));
