@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { planLogAction, timerGetAction, timerSaveAction } from '@/app/actions';
+import { planLogAction } from '@/app/actions';
 
 /**
  * The hour timer. It shows in the app's top-right corner and, on request, in a
@@ -22,6 +22,15 @@ interface Timer {
 }
 
 const KEY = 'sp_timer';
+
+type Saved = Omit<Timer, 'ended'>;
+const saveRemote = (t: Saved | null) =>
+  fetch('/api/timer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ timer: t }) });
+const loadRemote = async (): Promise<Saved | null | undefined> => {
+  const res = await fetch('/api/timer', { cache: 'no-store' });
+  if (!res.ok) return undefined;
+  return ((await res.json()) as { timer: Saved | null }).timer;
+};
 const HOUR_MS = 60 * 60 * 1000;
 
 const fmt = (ms: number) => {
@@ -88,7 +97,7 @@ export function TimerHost() {
       rev.current++;
       apply(t);
       const body = t && { label: t.label, startedAt: t.startedAt, endsAt: t.endsAt, planIds: t.planIds };
-      saving.current = saving.current.then(() => timerSaveAction(body)).catch(() => {});
+      saving.current = saving.current.then(() => saveRemote(body)).catch(() => {});
     },
     [apply],
   );
@@ -97,9 +106,9 @@ export function TimerHost() {
   const pull = useCallback(async () => {
     await saving.current;
     const at = rev.current;
-    const res = await timerGetAction().catch(() => null);
-    if (!res?.ok || at !== rev.current) return;
-    const s = res.value ?? null;
+    const remote = await loadRemote().catch(() => undefined);
+    if (remote === undefined || at !== rev.current) return;
+    const s = remote;
     const cur = timerRef.current;
     if (!s) {
       if (cur) apply(null);

@@ -1,0 +1,23 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { cleanTimer, readTimer, validTimer, writeTimer } from '@/lib/timerstore';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The hour timer for this app's own pages (signed in: the proxy checks the
+ * password cookie). A route rather than a server action, so saving it doesn't
+ * re-render the page you're on.
+ */
+export async function GET() {
+  return NextResponse.json({ timer: await readTimer() }, { headers: { 'cache-control': 'no-store' } });
+}
+
+/** Body: { timer: {label, startedAt, endsAt, planIds} } to start or change it, { timer: null } to stop it. */
+export async function POST(req: NextRequest) {
+  const body = (await req.json().catch(() => null)) as { timer?: unknown } | null;
+  if (!body || !('timer' in body)) return NextResponse.json({ error: 'Missing timer' }, { status: 400 });
+  const t = body.timer;
+  if (t !== null && !validTimer(t)) return NextResponse.json({ error: 'Bad timer' }, { status: 400 });
+  await writeTimer(t && cleanTimer(t));
+  return NextResponse.json({ ok: true });
+}

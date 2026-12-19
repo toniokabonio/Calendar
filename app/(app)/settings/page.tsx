@@ -3,7 +3,6 @@ import { ImportButton } from '@/components/ImportButton';
 import { loadPlanner } from '@/lib/data';
 import { hasStorage } from '@/lib/docstore';
 import { addDays, todayKey } from '@/lib/time';
-import { timerBackend } from '@/lib/timerstore';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Settings · Studio Planner' };
@@ -15,7 +14,6 @@ export default async function SettingsPage() {
   const hasToken = !!process.env.TODOIST_TOKEN;
   const calendars = (process.env.GCAL_ICS_URLS || '').split(',').filter((s) => s.trim()).length;
   const feedKey = (process.env.TIMER_FEED_KEY || '').length >= 24;
-  const timerStore = timerBackend();
 
   return (
     <Shell data={data} active="settings" refreshHref="/settings">
@@ -76,13 +74,6 @@ export default async function SettingsPage() {
           </p>
           <ul className="status-list">
             <li className={feedKey ? 'ok' : 'todo'}>{feedKey ? 'Private timer link is on' : 'TIMER_FEED_KEY is not set in Vercel yet'}</li>
-            <li className={timerStore !== 'blob' ? 'ok' : 'todo'}>
-              {timerStore === 'shared-cache'
-                ? 'Timer kept in the shared cache'
-                : timerStore === 'file'
-                  ? 'Timer kept in a local file'
-                  : 'Timer kept in Blob storage (uses its monthly allowance)'}
-            </li>
           </ul>
           <ol className="steps">
             <li>

@@ -6,7 +6,6 @@ import * as store from '@/lib/store';
 import { currentMode } from '@/lib/data';
 import { importFromTodoist, type ImportSummary } from '@/lib/importTodoist';
 import { hasStorage } from '@/lib/docstore';
-import { cleanTimer, readTimer, validTimer, writeTimer, type TimerState } from '@/lib/timerstore';
 
 type Result<T = undefined> = { ok: true; value?: T } | { ok: false; error: string };
 
@@ -94,26 +93,6 @@ export async function planRemoveAction(id: string) {
 
 export async function planLogAction(id: string, logged: boolean) {
   return guard(() => store.logPlanBlock(id, logged));
-}
-
-/** The hour timer doesn't depend on your tasks, so it skips the import check. */
-export async function timerGetAction(): Promise<Result<TimerState | null>> {
-  try {
-    return { ok: true, value: await readTimer() };
-  } catch (err) {
-    return { ok: false, error: (err as Error).message };
-  }
-}
-
-/** Starts, changes or (with null) stops the hour timer. */
-export async function timerSaveAction(t: TimerState | null): Promise<Result> {
-  if (t !== null && !validTimer(t)) return { ok: false, error: 'Bad timer' };
-  try {
-    await writeTimer(t && cleanTimer(t));
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: (err as Error).message };
-  }
 }
 
 export async function saveEventNoteAction(key: string, text: string) {
