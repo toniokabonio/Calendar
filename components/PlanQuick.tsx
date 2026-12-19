@@ -1,13 +1,10 @@
 'use client';
 
-import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import { planQuickAddAction, planQuickUpdateAction } from '@/app/actions';
 
 /** The open space of an hour: click it and type a quick task. */
 export function QuickHour({ date, hour, hasItems }: { date: string; hour: number; hasItems: boolean }) {
-  const router = useRouter();
-  const [, start] = useTransition();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +17,6 @@ export function QuickHour({ date, hour, hasItems }: { date: string; hour: number
     setText('');
     setError(null);
     setEditing(false);
-    start(() => router.refresh());
   };
 
   if (!editing) {
@@ -56,15 +52,13 @@ export function QuickHour({ date, hour, hasItems }: { date: string; hour: number
 
 /** A quick task typed into an hour: tick it off, double-click to edit, × to delete. */
 export function QuickBlock({ id, text, done }: { id: string; text: string; done: boolean }) {
-  const router = useRouter();
-  const [, start] = useTransition();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(text);
   const [isDone, setDone] = useState(done);
 
   const update = async (change: { text?: string; done?: boolean }) => {
-    const res = await planQuickUpdateAction(id, change);
-    if (res.ok) start(() => router.refresh());
+    // The action sends the updated page back itself.
+    await planQuickUpdateAction(id, change);
   };
 
   return (

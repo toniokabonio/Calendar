@@ -67,12 +67,17 @@ export function hasStorage(): boolean {
 
 interface Backend {
   read(): Promise<{ doc: Doc; etag: string | null }>;
+  /** Just the data, without the version check that saving needs (one request instead of two). */
+  peek(): Promise<Doc>;
   /** Writes if nobody else wrote since `etag`; returns false on a conflict. */
   write(doc: Doc, etag: string | null, force?: boolean): Promise<boolean>;
   backup(doc: Doc, day: string): Promise<void>;
 }
 
 const fileBackend = (file: string): Backend => ({
+  async peek() {
+    return (await this.read()).doc;
+  },
   async read() {
     try {
       const text = await fs.readFile(file, 'utf8');
@@ -95,6 +100,11 @@ const fileBackend = (file: string): Backend => ({
 });
 
 const blobBackend: Backend = {
+  async peek() {
+    const res = await get(PATH, { access: 'private', useCache: false });
+    if (!res || !res.stream) return empty();
+    return JSON.parse(await new Response(res.stream).text());
+  },
   async read() {
     // The etag comes from the Blob API (the same place `put` checks it); the
     // download URL can report its own etag format, which never matches.
@@ -144,7 +154,7 @@ function backend(): Backend {
 }
 
 export async function readDoc(): Promise<Doc> {
-  return (await backend().read()).doc;
+  return backend().peek();
 }
 
 /**

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { NavLink as Link } from './NavLink';
 import type { CalEvent, PlannerData, Task } from '@/lib/model';
 import type { PlanBlock } from '@/lib/store';
 import { addDays, formatMinutes, shortDate, todayKey, zoned } from '@/lib/time';

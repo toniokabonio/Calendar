@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { NavLink as Link } from './NavLink';
 import type { PlannerData } from '@/lib/model';
 import { authEnabled } from '@/lib/session';
 import { todayKey } from '@/lib/time';

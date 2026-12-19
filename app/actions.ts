@@ -9,11 +9,12 @@ import { hasStorage } from '@/lib/docstore';
 
 type Result<T = undefined> = { ok: true; value?: T } | { ok: false; error: string };
 
-async function guard<T>(fn: () => Promise<T>): Promise<Result<T>> {
+async function guard<T>(fn: () => Promise<T>, { read = false } = {}): Promise<Result<T>> {
   try {
     if ((await currentMode()) !== 'app') return { ok: false, error: 'Import your Todoist data first (Settings).' };
     const value = await fn();
-    revalidatePath('/', 'layout');
+    // A change sends the updated page back with this same response.
+    if (!read) revalidatePath('/', 'layout');
     return { ok: true, value };
   } catch (err) {
     return { ok: false, error: (err as Error).message };
@@ -35,7 +36,7 @@ export interface TaskFields {
 }
 
 export async function getTaskAction(id: string) {
-  return guard(() => store.getTask(id));
+  return guard(() => store.getTask(id), { read: true });
 }
 
 export async function createTaskAction(fields: TaskFields & { title: string; projectId: string }) {

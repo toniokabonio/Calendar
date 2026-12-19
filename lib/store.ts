@@ -29,8 +29,12 @@ function toTask(t: TaskRec, commentCount: number): Task {
 }
 
 /** True once anything has been imported or created in the app. */
+let knownToHaveData = false;
 export async function storeHasData(): Promise<boolean> {
-  return (await readDoc()).clients.length > 0;
+  // Once something is imported the store never goes back to empty, so skip the read.
+  if (knownToHaveData) return true;
+  knownToHaveData = (await readDoc()).clients.length > 0;
+  return knownToHaveData;
 }
 
 export function viewOf(doc: Doc): Pick<PlannerData, 'clients' | 'projects' | 'tasks'> {

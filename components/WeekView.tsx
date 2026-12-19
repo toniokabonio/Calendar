@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { NavLink as Link } from './NavLink';
 import type { CalEvent, Client, PlannerData, SubProject, Task } from '@/lib/model';
 import { addDays, dayLabel, formatMinutes, shortDate, todayKey, zoned } from '@/lib/time';
 import { isPriority, priorityFirst, urgencyClass } from '@/lib/urgency';

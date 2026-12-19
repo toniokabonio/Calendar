@@ -1,4 +1,5 @@
 import ical from 'node-ical';
+import { after } from 'next/server';
 import type { CalEvent } from './model';
 import { addDays, zoned } from './time';
 
@@ -16,6 +17,52 @@ function allDayKey(d: Date & { tz?: string }): string {
     month: '2-digit',
     day: '2-digit',
   }).format(d);
+}
+
+type Parsed = ReturnType<typeof ical.sync.parseICS>;
+interface Feed {
+  at: number;
+  data: Parsed;
+  refreshing?: Promise<unknown>;
+  /** Expanded events per date window, so revisiting a week costs nothing */
+  windows: Map<string, CalEvent[]>;
+}
+
+/** A feed younger than this is used as is. */
+const FRESH_MS = 2 * 60 * 1000;
+/** Older feeds (up to this age) are shown at once and refreshed in the background. */
+const STALE_MS = 12 * 60 * 60 * 1000;
+const feeds = new Map<string, Feed>();
+
+async function download(url: string): Promise<Feed> {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`answered ${res.status}`);
+  const feed: Feed = { at: Date.now(), data: ical.sync.parseICS(await res.text()), windows: new Map() };
+  feeds.set(url, feed);
+  return feed;
+}
+
+/**
+ * Google's iCal feeds are slow to download and big to parse, so they're kept in
+ * memory: fresh ones are used directly, older ones are used while a new copy
+ * downloads after the page has been sent.
+ */
+async function getFeed(url: string): Promise<Feed> {
+  const cached = feeds.get(url);
+  const age = cached ? Date.now() - cached.at : Infinity;
+  if (cached && age < FRESH_MS) return cached;
+  if (cached && age < STALE_MS) {
+    if (!cached.refreshing) {
+      cached.refreshing = download(url).catch(() => (cached.refreshing = undefined));
+      try {
+        after(() => cached.refreshing);
+      } catch {
+        /* outside a request (tests): the promise just runs */
+      }
+    }
+    return cached;
+  }
+  return download(url);
 }
 
 /**
@@ -36,9 +83,15 @@ export async function loadCalendars(
   await Promise.all(
     urls.map(async (url, ci) => {
       try {
-        const res = await fetch(url, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`answered ${res.status}`);
-        const data = ical.sync.parseICS(await res.text());
+        const feed = await getFeed(url);
+        const windowKey = `${ci}|${fromKey}|${toKey}`;
+        const known = feed.windows.get(windowKey);
+        if (known) {
+          events.push(...known);
+          return;
+        }
+        const mark = events.length;
+        const data = feed.data;
         const calName = text((data as Record<string, unknown>)['WR-CALNAME']) || `Calendar ${ci + 1}`;
 
         for (const comp of Object.values(data)) {
@@ -93,6 +146,8 @@ export async function loadCalendars(
             }
           }
         }
+        if (feed.windows.size > 40) feed.windows.clear();
+        feed.windows.set(windowKey, events.slice(mark));
       } catch (err) {
         warnings.push(`Couldn't read calendar ${ci + 1}: ${(err as Error).message}`);
       }

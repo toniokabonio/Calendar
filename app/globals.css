@@ -596,3 +596,14 @@ body.dragging .plan-quick-area { color: transparent; border-color: transparent; 
 .plan-block.quick { --c: #8c919c; background: #fff; border-style: dashed; border-left-style: solid; }
 .plan-block.quick .check { flex: none; transform: none; }
 .plan-block.quick.done .check { background: #d9d5cc; }
+
+/* ---------- Speed: instant feedback ---------- */
+.optimistic { opacity: .75; pointer-events: none; animation: pulse-in .9s ease-in-out infinite alternate; }
+@keyframes pulse-in { from { opacity: .85; } to { opacity: .55; } }
+.moved-away { display: none !important; }
+.loading-bar { position: fixed; top: 0; left: 0; height: 2px; width: 40%; background: var(--accent); animation: load-slide 1s ease-in-out infinite; z-index: 100; }
+@keyframes load-slide { from { left: -40%; } to { left: 100%; } }
+.skeleton { background: linear-gradient(90deg, #efede8 0%, #f6f5f2 50%, #efede8 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 12px; }
+
+.skeleton.body { height: 70vh; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }

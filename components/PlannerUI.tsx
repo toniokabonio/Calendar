@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CalEvent, Client, SectionKind, SubProject } from '@/lib/model';
 import {
   addCommentAction,
@@ -174,7 +173,6 @@ export function PlannerUI({
   projects: SubProject[];
   today: string;
 }) {
-  const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -191,7 +189,6 @@ export function PlannerUI({
   const [savedNotes, setSavedNotes] = useState<Record<string, string>>({});
   const eventById = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
   const withNote = (e: CalEvent | undefined) => (e && e.noteKey in savedNotes ? { ...e, note: savedNotes[e.noteKey] || undefined } : e);
-  const [, startTransition] = useTransition();
 
   const options: Option[] = useMemo(() => {
     const out: Option[] = [];
@@ -205,7 +202,10 @@ export function PlannerUI({
   }, [clients, projects]);
   const defaultProject = options.find((o) => o.clientName === 'Inbox')?.id ?? options[0]?.id ?? '';
 
-  const refresh = useCallback(() => startTransition(() => router.refresh()), [router]);
+  // Every change goes through a server action that sends the updated page back
+  // in the same response, so there's no second reload after it.
+  const refresh = useCallback(() => {}, []);
+
 
   const showToast = useCallback((t: Toast) => {
     setToast(t);
@@ -424,6 +424,45 @@ export function PlannerUI({
 
     let dragId: string | null = null;
     let planId: string | null = null;
+    let dragEl: HTMLElement | null = null;
+
+    /**
+     * Shows the dropped item in its new place right away, while the change is
+     * saved. The real item replaces it as soon as the updated page arrives.
+     */
+    const showCopy = (el: HTMLElement | null, zone: HTMLElement) => {
+      if (!el) return () => {};
+      const undo = showMoved(el, zone);
+      el.classList.remove('moved-away');
+      return undo;
+    };
+    const showMoved = (el: HTMLElement | null, zone: HTMLElement, top?: number) => {
+      if (!el) return () => {};
+      const ghost = el.cloneNode(true) as HTMLElement;
+      ['data-task-id', 'data-plan-id', 'draggable', 'data-event-id'].forEach((a) => ghost.removeAttribute(a));
+      ghost.querySelectorAll('[data-complete], [data-plan-log], [data-plan-remove], [data-set-section]').forEach((n) => {
+        ['data-complete', 'data-plan-log', 'data-plan-remove', 'data-set-section'].forEach((a) => n.removeAttribute(a));
+      });
+      ghost.classList.add('optimistic');
+      ghost.classList.remove('peeked', 'is-done');
+      if (top != null) {
+        Object.assign(ghost.style, { position: 'absolute', top: `${top}px`, left: '2px', width: 'calc(100% - 4px)' });
+      } else {
+        Object.assign(ghost.style, { position: '', top: '', left: '', width: '', height: '' });
+      }
+      const target = (zone.matches('[data-drop-project]') && zone.querySelector('.tlist')) || zone;
+      target.appendChild(ghost);
+      el.classList.add('moved-away');
+      return () => {
+        // Wait for the new page to be drawn, then drop the stand-in.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            ghost.remove();
+            el.classList.remove('moved-away');
+          }),
+        );
+      };
+    };
     const zoneOf = (el: Element | null) =>
       el?.closest('[data-drop-date], [data-drop-project], [data-drop-hour], [data-drop-unplan]') as HTMLElement | null;
     // Reordering projects on the Clients board, by the handle on each card.
@@ -452,6 +491,7 @@ export function PlannerUI({
       const t = (e.target as Element).closest('[data-task-id][draggable="true"], [data-plan-id][draggable="true"]');
       if (!t) return;
       planId = t.getAttribute('data-plan-id');
+      dragEl = t as HTMLElement;
       // Quick tasks in the Hourly builder have no task behind them.
       dragId = t.getAttribute('data-task-id') ?? `quick:${planId}`;
       e.dataTransfer?.setData('text/plain', dragId ?? '');
@@ -479,6 +519,7 @@ export function PlannerUI({
     const onDragEnd = () => {
       dragId = null;
       planId = null;
+      dragEl = null;
       projDrag = null;
       clearMarks();
       document.querySelectorAll('.reordering').forEach((n) => n.classList.remove('reordering'));
@@ -491,19 +532,24 @@ export function PlannerUI({
         if (zone && (zone.dataset.dropHour || zone.dataset.dropUnplan)) {
           const id = dragId;
           const pid = planId;
+          const el = dragEl;
           onDragEnd();
           e.preventDefault();
           let res;
           if (zone.dataset.dropUnplan) {
-            if (!pid) return;
+            if (!pid || !el) return;
+            el.classList.add('moved-away');
             res = await planRemoveAction(pid);
+            if (!res.ok) el.classList.remove('moved-away');
           } else {
             const hour = Number(zone.dataset.dropHour);
             const date = zone.dataset.planDate!;
+            // Planning from the list keeps the item in the list; moving a block moves it.
+            const done = pid ? showMoved(el, zone) : showCopy(el, zone);
             res = pid ? await planMoveAction(pid, date, hour) : await planAddAction(date, hour, id);
+            done();
           }
           if (!res.ok) showToast({ text: res.error });
-          refresh();
           return;
         }
       }
@@ -522,10 +568,12 @@ export function PlannerUI({
         return;
       }
       const id = dragId;
+      const el = dragEl;
       const zone = zoneOf(e.target as Element);
       onDragEnd();
       if (!id || !zone || id.startsWith('quick:')) return;
       e.preventDefault();
+      let ghostTop: number | undefined;
       let fields: Parameters<typeof updateTaskAction>[1];
       if (zone.dataset.dropProject) {
         fields = { projectId: zone.dataset.dropProject, ...(zone.dataset.dropSection ? { section: zone.dataset.dropSection as SectionKind } : {}) };
@@ -535,10 +583,13 @@ export function PlannerUI({
         const raw = startHour * 60 + ((e.clientY - rect.top) / HOUR_PX) * 60;
         const minutes = Math.max(0, Math.min(1425, Math.round(raw / 15) * 15));
         fields = { dueDate: zone.dataset.dropDate, dueMinutes: minutes };
+        ghostTop = ((minutes - startHour * 60) / 60) * HOUR_PX;
       } else {
         fields = { dueDate: zone.dataset.dropDate, dueMinutes: null };
       }
+      const done = showMoved(el, zone, ghostTop);
       const res = await updateTaskAction(id, fields);
+      done();
       if (!res.ok) showToast({ text: res.error });
       else {
         showToast({
@@ -551,10 +602,11 @@ export function PlannerUI({
     };
 
     const onScroll = (e: Event) => {
-      if (!(e.target instanceof Node) || !peekRef.current?.contains(e.target)) {
-        setPeek(null);
-        setEvPeek(null);
-      }
+      // Scrolling fires constantly: only touch state when a card is actually open.
+      if (!peekRef.current) return;
+      if (e.target instanceof Node && peekRef.current.contains(e.target)) return;
+      setPeek(null);
+      setEvPeek(null);
     };
     document.addEventListener('scroll', onScroll, true);
     document.addEventListener('click', onClick);
@@ -995,7 +1047,7 @@ export function PlannerUI({
         ref={evDialogRef}
         className="editor event-full"
         style={{ '--c': '#2f3646' } as React.CSSProperties}
-        onClose={() => { setEvFull(null); refresh(); }}
+        onClose={() => setEvFull(null)}
         onClick={(e) => e.target === evDialogRef.current && setEvFull(null)}
       >
         {evFull && eventById.get(evFull) && (() => {

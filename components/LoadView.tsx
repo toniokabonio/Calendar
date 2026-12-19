@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { NavLink as Link } from './NavLink';
 import type { Client, PlannerData, Task } from '@/lib/model';
 import { nextDue, parseRule } from '@/lib/recurrence';
 import { addDays, dayLabel, shortDate, todayKey } from '@/lib/time';
