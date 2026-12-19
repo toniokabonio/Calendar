@@ -3,7 +3,8 @@ import { ImportButton } from '@/components/ImportButton';
 import { loadPlanner } from '@/lib/data';
 import { hasStorage } from '@/lib/docstore';
 import { addDays, todayKey } from '@/lib/time';
-import { calendarUrls, settingsEditable, todoistToken } from '@/lib/localsettings';
+import { assistantSettings, calendarUrls, settingsEditable, todoistToken } from '@/lib/localsettings';
+import { AssistantSettingsForm } from '@/components/AssistantSettingsForm';
 import { LocalSettingsForm } from '@/components/LocalSettingsForm';
 
 export const dynamic = 'force-dynamic';
@@ -17,6 +18,7 @@ export default async function SettingsPage() {
   const calendars = (await calendarUrls()).length;
   const onMac = settingsEditable();
   const feedKey = (process.env.TIMER_FEED_KEY || '').length >= 24;
+  const ask = await assistantSettings();
 
   return (
     <Shell data={data} active="settings" refreshHref="/settings">
@@ -50,6 +52,18 @@ export default async function SettingsPage() {
             <h2>Calendars and Todoist</h2>
             <p>Saved in a private file on this Mac. They&apos;re never shown again here or sent anywhere else.</p>
             <LocalSettingsForm calendars={calendars} hasToken={hasToken} />
+          </section>
+        )}
+
+        {onMac && (
+          <section className="set-card" id="ask-claude">
+            <h2>Ask Claude (Q)</h2>
+            <p>
+              Press <kbd>Q</kbd> anywhere and tell Claude what to change: add or move to-dos, log work, plan hours. To answer, Claude
+              reads your client and project names and open to-dos (through Anthropic&apos;s API). Every answer has an Undo button.
+              <kbd>N</kbd> still opens a blank New task.
+            </p>
+            <AssistantSettingsForm keySaved={ask.keySaved} model={ask.model} />
           </section>
         )}
 

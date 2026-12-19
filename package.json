@@ -10,6 +10,7 @@
     "test": "tsx --conditions=react-server --test tests/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@vercel/blob": "^3.0.0",
     "next": "^16.5.3",
     "node-ical": "^0.27.7",

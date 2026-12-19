@@ -6,9 +6,14 @@ import { promises as fs } from 'node:fs';
  * come from Vercel's environment variables instead). Kept in a private file
  * next to your data; the values are never sent back to the browser.
  */
+export type AssistantModel = 'opus' | 'haiku';
+
 interface LocalSettings {
   icsUrls?: string[];
   todoistToken?: string;
+  /** Anthropic API key for Ask Claude (the Q box) */
+  anthropicKey?: string;
+  assistantModel?: AssistantModel;
 }
 
 const file = () => (process.env.DATA_FILE ? `${process.env.DATA_FILE}.settings.json` : null);
@@ -51,3 +56,14 @@ export function parseCalendarUrls(text: string): string[] {
     .map((s) => s.trim().replace(/^webcal:\/\//i, 'https://'))
     .filter((s) => /^https?:\/\/\S+$/i.test(s));
 }
+
+/** Ask Claude: the API key (if one was saved) and which Claude model answers. */
+export async function assistantSettings(): Promise<{ apiKey?: string; model: AssistantModel; keySaved: boolean }> {
+  const saved = await read();
+  const apiKey = saved.anthropicKey || undefined;
+  const envModel = process.env.ASSISTANT_MODEL === 'haiku' ? 'haiku' : undefined;
+  return { apiKey, model: saved.assistantModel ?? envModel ?? 'opus', keySaved: !!apiKey };
+}
+
+/** Whether to offer Ask Claude at all: always on the Mac (it explains its own setup), online only with a key. */
+export const assistantOffered = () => settingsEditable() || !!process.env.ANTHROPIC_API_KEY;

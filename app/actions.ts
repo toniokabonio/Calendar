@@ -6,7 +6,8 @@ import * as store from '@/lib/store';
 import { currentMode } from '@/lib/data';
 import { importFromTodoist, type ImportSummary } from '@/lib/importTodoist';
 import { hasStorage } from '@/lib/docstore';
-import { parseCalendarUrls, settingsEditable, todoistToken, writeLocalSettings } from '@/lib/localsettings';
+import { assistantOffered, parseCalendarUrls, settingsEditable, todoistToken, writeLocalSettings, type AssistantModel } from '@/lib/localsettings';
+import { askAssistant, AssistantSetupError, undoRequest, type AssistantResult } from '@/lib/assistant';
 
 type Result<T = undefined> = { ok: true; value?: T } | { ok: false; error: string };
 
@@ -147,6 +148,46 @@ export async function saveLocalSettingsAction(fields: { calendars?: string; todo
     await writeLocalSettings(patch);
     revalidatePath('/', 'layout');
     return { ok: true, value: { calendars: patch.icsUrls?.length ?? 0 } };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+}
+
+// ---------- Ask Claude (the Q box) ----------
+
+export async function askClaudeAction(
+  text: string,
+  history: { role: 'user' | 'assistant'; text: string }[],
+): Promise<{ ok: true; value: AssistantResult } | { ok: false; error: string; setup?: boolean }> {
+  try {
+    if (!assistantOffered()) return { ok: false, error: 'Ask Claude isn\'t set up for this copy.', setup: true };
+    if ((await currentMode()) !== 'app') return { ok: false, error: 'Import your Todoist data first (Settings).' };
+    const value = await askAssistant(String(text ?? ''), Array.isArray(history) ? history.filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.text === 'string') : []);
+    // Only redraw the page when something changed.
+    if (value.done.length) revalidatePath('/', 'layout');
+    return { ok: true, value };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message, setup: err instanceof AssistantSetupError };
+  }
+}
+
+export async function undoAskAction(id: string) {
+  return guard(() => undoRequest(String(id)));
+}
+
+export async function saveAssistantSettingsAction(fields: { apiKey?: string; model?: AssistantModel }): Promise<Result> {
+  try {
+    if (!settingsEditable()) return { ok: false, error: 'The online copy takes these from Vercel.' };
+    const patch: { anthropicKey?: string; assistantModel?: AssistantModel } = {};
+    if (fields.apiKey !== undefined) {
+      const key = fields.apiKey.trim();
+      if (key && !/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key)) return { ok: false, error: 'That doesn\'t look like an Anthropic API key (it starts with sk-ant-).' };
+      patch.anthropicKey = key || undefined;
+    }
+    if (fields.model === 'opus' || fields.model === 'haiku') patch.assistantModel = fields.model;
+    await writeLocalSettings(patch);
+    revalidatePath('/settings');
+    return { ok: true };
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }

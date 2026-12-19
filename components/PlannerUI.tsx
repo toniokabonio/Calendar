@@ -203,12 +203,15 @@ export function PlannerUI({
   clients,
   projects,
   today,
+  askOffered = false,
 }: {
   editable: boolean;
   events: CalEvent[];
   clients: Client[];
   projects: SubProject[];
   today: string;
+  /** Q opens Ask Claude instead of New task (N still opens New task) */
+  askOffered?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -455,7 +458,7 @@ export function PlannerUI({
         setPeek(null);
         setEvPeek(null);
       }
-      if (e.key === 'q' || e.key === 'n') {
+      if (e.key === 'n' || (e.key === 'q' && !askOffered)) {
         e.preventDefault();
         openNew();
       }
@@ -663,7 +666,7 @@ export function PlannerUI({
       document.removeEventListener('dragend', onDragEnd);
       document.removeEventListener('drop', onDrop);
     };
-  }, [editable, complete, openEdit, openNew, openPeek, refresh, showToast]);
+  }, [editable, complete, openEdit, openNew, openPeek, refresh, showToast, askOffered]);
 
   const close = () => {
     dialogRef.current?.close();

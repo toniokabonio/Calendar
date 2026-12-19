@@ -3,6 +3,8 @@ import type { PlannerData } from '@/lib/model';
 import { authEnabled } from '@/lib/session';
 import { todayKey } from '@/lib/time';
 import { PlannerUI } from './PlannerUI';
+import { AskClaude } from './AskClaude';
+import { assistantOffered } from '@/lib/localsettings';
 
 export function Shell({
   data,
@@ -16,6 +18,7 @@ export function Shell({
   children: React.ReactNode;
 }) {
   const today = todayKey();
+  const ask = data.source === 'app' && assistantOffered();
   const waitingCount = data.tasks.filter((t) => t.section === 'waiting' && !t.parentId).length;
   const loaded = new Date(data.loadedAt).toLocaleTimeString('en-US', {
     hour: 'numeric',
@@ -31,9 +34,16 @@ export function Shell({
           <span>Studio Planner</span>
         </div>
         {data.source === 'app' && (
-          <button className="new-task" data-new-task="">
-            <span aria-hidden>＋</span> New task <kbd>Q</kbd>
-          </button>
+          <div className="sidebar-actions">
+            <button className="new-task" data-new-task="">
+              <span aria-hidden>＋</span> New task <kbd>{ask ? 'N' : 'Q'}</kbd>
+            </button>
+            {ask && (
+              <button className="ask-claude" data-ask-claude="">
+                <span aria-hidden>✦</span> Ask Claude <kbd>Q</kbd>
+              </button>
+            )}
+          </div>
         )}
         <nav className="nav">
           <Link href="/week" className={active === 'week' ? 'on' : ''}>
@@ -99,7 +109,8 @@ export function Shell({
         )}
         {children}
       </main>
-      <PlannerUI editable={data.source === 'app'} events={data.events} clients={data.clients} projects={data.projects} today={today} />
+      <PlannerUI editable={data.source === 'app'} events={data.events} clients={data.clients} projects={data.projects} today={today} askOffered={ask} />
+      {ask && <AskClaude />}
     </div>
   );
 }
