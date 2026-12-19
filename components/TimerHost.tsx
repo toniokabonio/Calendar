@@ -27,11 +27,35 @@ const KEY = 'sp_timer';
 type Saved = Omit<Timer, 'ended'>;
 const saveRemote = (t: Saved | null) =>
   fetch('/api/timer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ timer: t }) });
-const loadRemote = async (): Promise<{ timer: Saved | null; refresh?: boolean } | undefined> => {
+type Remote = { timer: Saved | null; refresh?: boolean; build?: string };
+const loadRemote = async (): Promise<Remote | undefined> => {
   const res = await fetch('/api/timer', { cache: 'no-store' });
   if (!res.ok) return undefined;
-  return (await res.json()) as { timer: Saved | null; refresh?: boolean };
+  return (await res.json()) as Remote;
 };
+
+/**
+ * After an update the server runs a newer build than the one that drew this
+ * page. Reload to get it, but not while you're typing or have a box open (the
+ * next check, or coming back to the page, tries again). Only once per new
+ * build, so a page can never keep reloading.
+ */
+const reloadIfUpdated = (mine?: string, server?: string) => {
+  if (!mine || !server || server === mine) return false;
+  const el = document.activeElement as HTMLElement | null;
+  const typing = !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+  const boxOpen = !!document.querySelector('dialog[open], [role="dialog"]');
+  if (document.visibilityState === 'visible' && (typing || boxOpen)) return false;
+  try {
+    if (sessionStorage.getItem('sp_reloaded_for') === server) return false;
+    sessionStorage.setItem('sp_reloaded_for', server);
+  } catch {
+    return false;
+  }
+  window.location.reload();
+  return true;
+};
+
 const HOUR_MS = 60 * 60 * 1000;
 
 const fmt = (ms: number) => {
@@ -67,7 +91,7 @@ const PIP_CSS = `
   .done .t{color:#ff8a8e}
 `;
 
-export function TimerHost() {
+export function TimerHost({ build }: { build?: string }) {
   const router = useRouter();
   const [timer, setTimer] = useState<Timer | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -109,6 +133,7 @@ export function TimerHost() {
     await saving.current;
     const at = rev.current;
     const remote = await loadRemote().catch(() => undefined);
+    if (reloadIfUpdated(build, remote?.build)) return;
     if (remote?.refresh) router.refresh();
     if (remote === undefined || at !== rev.current) return;
     const s = remote.timer;
@@ -121,7 +146,7 @@ export function TimerHost() {
     if (same) return;
     const sameHour = !!cur && cur.startedAt === s.startedAt && cur.endsAt === s.endsAt;
     apply({ ...s, ended: sameHour ? cur!.ended : s.endsAt <= Date.now() });
-  }, [apply, router]);
+  }, [apply, router, build]);
 
   // Pick up a running timer after a reload, and from other tabs.
   useEffect(() => {

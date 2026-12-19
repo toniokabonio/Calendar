@@ -4,7 +4,7 @@
 #
 #   FEED_KEY=… scripts/build-mac.sh OUT_DIR
 #
-# OUT_DIR gets: studio-planner.tar.gz, Install Studio Planner.command,
+# OUT_DIR gets: studio-planner.tar.gz (+ .sha256), Install Studio Planner.command,
 # Uninstall Studio Planner.command and planner-timer.1s.sh (menu bar plugin).
 # FEED_KEY is the private key for the timer feed and the one-time move; it is
 # written into the installer and the plugin, never into the repository.
@@ -20,6 +20,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 echo "› Building the app"
 cd "$ROOT"
+# The build's name: open pages and the updater use it to tell versions apart.
+APP_BUILD="$(git rev-parse --short HEAD 2>/dev/null || echo dev)-$(date -u +%Y%m%d%H%M%S)"
+export APP_BUILD
 STANDALONE=1 npx next build >/dev/null
 mkdir -p "$WORK/bundle/app" "$WORK/bundle/node/bin"
 cp -R .next/standalone/. "$WORK/bundle/app/"
@@ -37,11 +40,14 @@ echo "$NODE_SHA256  $WORK/$NODE_TGZ" | sha256sum -c - >/dev/null
 tar -xzf "$WORK/$NODE_TGZ" -C "$WORK" "node-v$NODE_VERSION-darwin-arm64/bin/node" "node-v$NODE_VERSION-darwin-arm64/LICENSE"
 mv "$WORK/node-v$NODE_VERSION-darwin-arm64/bin/node" "$WORK/bundle/node/bin/node"
 mv "$WORK/node-v$NODE_VERSION-darwin-arm64/LICENSE" "$WORK/bundle/node/LICENSE"
-git rev-parse --short HEAD > "$WORK/bundle/app/VERSION" 2>/dev/null || true
+echo "$APP_BUILD" > "$WORK/bundle/app/VERSION"
+# The background updater installs the versions Claude sends (see scripts/mac/update.sh).
+cp "$ROOT/scripts/mac/update.sh" "$WORK/bundle/updater.sh" && chmod 755 "$WORK/bundle/updater.sh"
 
 echo "› Packing"
 mkdir -p "$OUT"
-tar -czf "$OUT/studio-planner.tar.gz" -C "$WORK/bundle" app node
+tar -czf "$OUT/studio-planner.tar.gz" -C "$WORK/bundle" app node updater.sh
+sha256sum "$OUT/studio-planner.tar.gz" | awk '{print $1}' > "$OUT/studio-planner.tar.gz.sha256"
 for f in install uninstall; do
   name=$([ $f = install ] && echo "Install Studio Planner.command" || echo "Uninstall Studio Planner.command")
   sed -e "s|__FEED_KEY__|$FEED_KEY|g" -e "s|__PORT__|$PORT|g" "$ROOT/scripts/mac/$f.command" > "$OUT/$name"

@@ -10,6 +10,8 @@ HERE="$(pwd)"
 APPDIR="$HOME/Library/Application Support/Studio Planner"
 LABEL="com.studioplanner.app"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+ULABEL="com.studioplanner.updater"
+UPLIST="$HOME/Library/LaunchAgents/$ULABEL.plist"
 PORT="__PORT__"
 KEY="__FEED_KEY__"
 ONLINE="https://calendar-plum-omega.vercel.app"
@@ -26,11 +28,14 @@ fail() {
 
 echo "Installing Studio Planner…"
 [ -f "$HERE/studio-planner.tar.gz" ] || fail "studio-planner.tar.gz is missing from this folder."
-mkdir -p "$APPDIR" "$DATADIR/inbox" "$DATADIR/logs" "$HOME/Library/LaunchAgents" || fail "couldn't create the app folders"
+mkdir -p "$APPDIR" "$DATADIR/inbox" "$DATADIR/logs" "$DATADIR/updates" "$HOME/Library/LaunchAgents" || fail "couldn't create the app folders"
 
 # Unpack the new version beside the old one, stop the old one, then swap.
 rm -rf "$APPDIR/.new" && mkdir "$APPDIR/.new" || fail "couldn't prepare the app folder"
 tar -xzf "$HERE/studio-planner.tar.gz" -C "$APPDIR/.new" || fail "couldn't unpack the app"
+if [ -f "$APPDIR/.new/updater.sh" ]; then
+  cp "$APPDIR/.new/updater.sh" "$APPDIR/updater.sh" && chmod 755 "$APPDIR/updater.sh" || fail "couldn't put the updater in place"
+fi
 launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 && sleep 1
 rm -rf "$APPDIR/app" "$APPDIR/node"
 mv "$APPDIR/.new/app" "$APPDIR/app" && mv "$APPDIR/.new/node" "$APPDIR/node" && rm -rf "$APPDIR/.new" || fail "couldn't put the app in place"
@@ -106,6 +111,41 @@ for _ in $(seq 1 60); do
 done
 curl -fsS -o /dev/null "http://127.0.0.1:$PORT/week" || fail "the planner didn't start (details in $DATADIR/logs/app.log)"
 
+# Updates from Claude: a small background helper installs any new version that
+# arrives in ~/Studio Planner/updates (and puts the old one back if it fails).
+if [ -f "$APPDIR/updater.sh" ]; then
+  launchctl bootout "gui/$(id -u)/$ULABEL" >/dev/null 2>&1
+  cat > "$UPLIST" <<UPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$ULABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>$APPDIR/updater.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>STUDIO_PLANNER_PORT</key><string>$PORT</string>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>WatchPaths</key>
+  <array>
+    <string>$DATADIR/updates</string>
+  </array>
+  <key>StartInterval</key><integer>120</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$DATADIR/logs/update.log</string>
+  <key>StandardErrorPath</key><string>$DATADIR/logs/update.log</string>
+</dict>
+</plist>
+UPLIST
+  plutil -lint "$UPLIST" >/dev/null || fail "the updater's settings didn't check out"
+  launchctl bootstrap "gui/$(id -u)" "$UPLIST" || fail "macOS didn't start the updater"
+fi
+
 # Menu bar timer: point the SwiftBar plugin at this Mac.
 if [ -f "$HERE/planner-timer.1s.sh" ]; then
   mkdir -p "$HOME/Documents/SwiftBar"
@@ -120,4 +160,5 @@ rm -f "$HERE"/.part.[0-9][0-9] 2>/dev/null
 open "http://localhost:$PORT/week"
 echo
 echo "Done. Studio Planner is running on this Mac at http://localhost:$PORT"
-echo "It starts by itself when you log in. You can close this window."
+echo "It starts by itself when you log in, and installs updates from Claude by itself."
+echo "You can close this window."

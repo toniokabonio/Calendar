@@ -8,8 +8,9 @@ LABEL="com.studioplanner.app"
 PORT="__PORT__"
 echo "Stopping Studio Planner…"
 launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1
-rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
-rm -rf "$APPDIR/app" "$APPDIR/node"
+launchctl bootout "gui/$(id -u)/com.studioplanner.updater" >/dev/null 2>&1
+rm -f "$HOME/Library/LaunchAgents/$LABEL.plist" "$HOME/Library/LaunchAgents/com.studioplanner.updater.plist"
+rm -rf "$APPDIR/app" "$APPDIR/node" "$APPDIR/updater.sh" "$APPDIR/.new" "$APPDIR/.old"
 echo "Done. It no longer runs on this Mac (port $PORT is free)."
 echo "Your planner data is still in: $HOME/Studio Planner"
 echo "You can close this window."

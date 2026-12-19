@@ -5,7 +5,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <TimerHost />
+      {/* The build that rendered this page: it reloads itself once the server runs a newer one. */}
+      <TimerHost build={process.env.APP_BUILD} />
     </>
   );
 }

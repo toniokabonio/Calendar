@@ -13,7 +13,11 @@ export async function GET() {
   // On the Mac, this regular check also picks up anything Claude dropped in the
   // inbox (work log entries, to-dos), and tells the page to show it.
   const applied = await applyInbox().catch(() => 0);
-  return NextResponse.json({ timer: await readTimer(), refresh: applied > 0 }, { headers: { 'cache-control': 'no-store' } });
+  // build: open pages from an older version reload themselves after an update.
+  return NextResponse.json(
+    { timer: await readTimer(), refresh: applied > 0, build: process.env.APP_BUILD },
+    { headers: { 'cache-control': 'no-store' } },
+  );
 }
 
 /** Body: { timer: {label, startedAt, endsAt, planIds} } to start or change it, { timer: null } to stop it. */
