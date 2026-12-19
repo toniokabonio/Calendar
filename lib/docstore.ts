@@ -1,6 +1,6 @@
 import 'server-only';
 import { promises as fs } from 'node:fs';
-import { BlobPreconditionFailedError, get, put } from '@vercel/blob';
+import { BlobNotFoundError, BlobPreconditionFailedError, get, head, put } from '@vercel/blob';
 import { todayKey } from './time';
 
 // All of the app's data is one small JSON document. On Vercel it lives in the
@@ -48,7 +48,7 @@ export function hasStorage(): boolean {
 interface Backend {
   read(): Promise<{ doc: Doc; etag: string | null }>;
   /** Writes if nobody else wrote since `etag`; returns false on a conflict. */
-  write(doc: Doc, etag: string | null): Promise<boolean>;
+  write(doc: Doc, etag: string | null, force?: boolean): Promise<boolean>;
   backup(doc: Doc, day: string): Promise<void>;
 }
 
@@ -76,23 +76,35 @@ const fileBackend = (file: string): Backend => ({
 
 const blobBackend: Backend = {
   async read() {
+    // The etag comes from the Blob API (the same place `put` checks it); the
+    // download URL can report its own etag format, which never matches.
+    let etag: string;
+    try {
+      etag = (await head(PATH)).etag;
+    } catch (err) {
+      if (err instanceof BlobNotFoundError) return { doc: empty(), etag: null };
+      throw err;
+    }
     const res = await get(PATH, { access: 'private', useCache: false });
     if (!res || !res.stream) return { doc: empty(), etag: null };
     const text = await new Response(res.stream).text();
-    return { doc: JSON.parse(text), etag: res.blob.etag ?? null };
+    return { doc: JSON.parse(text), etag };
   },
-  async write(doc, etag) {
+  async write(doc, etag, force) {
     try {
       await put(PATH, JSON.stringify(doc), {
         access: 'private',
         contentType: 'application/json',
         addRandomSuffix: false,
         cacheControlMaxAge: 60,
-        ...(etag ? { ifMatch: etag } : { allowOverwrite: false }),
+        ...(force ? { allowOverwrite: true } : etag ? { ifMatch: etag } : { allowOverwrite: false }),
       });
       return true;
     } catch (err) {
-      if (err instanceof BlobPreconditionFailedError || /already exists|precondition/i.test((err as Error).message)) return false;
+      if (err instanceof BlobPreconditionFailedError || /already exists|precondition/i.test((err as Error).message)) {
+        console.warn('Blob save conflict', { etag, message: (err as Error).message });
+        return false;
+      }
       throw err;
     }
   },
@@ -127,7 +139,9 @@ export async function mutate<T>(change: (doc: Doc) => T | Promise<T>): Promise<T
     const day = todayKey();
     const needsBackup = doc.lastBackup !== day && doc.clients.length > 0;
     if (needsBackup) doc.lastBackup = day;
-    if (await b.write(doc, etag)) {
+    // Only one person uses this app, so if the checked save keeps failing,
+    // the last try saves anyway rather than losing the change.
+    if (await b.write(doc, etag, attempt === 3)) {
       if (needsBackup) await b.backup(doc, day).catch(() => {});
       return result;
     }
