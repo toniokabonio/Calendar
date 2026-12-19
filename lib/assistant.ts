@@ -3,7 +3,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { mutate, readDoc, type Doc } from './docstore';
 import * as store from './store';
 import { parseRule } from './recurrence';
-import { addDays, formatMinutes, isValidKey, shortDate, TZ, zoned } from './time';
+import { addDays, formatMinutes, isValidKey, shortDate, todayKey, TZ, zoned } from './time';
+import { interpretCommand } from './commands';
 import { assistantSettings, type AssistantModel } from './localsettings';
 
 /**
@@ -447,6 +448,14 @@ async function runTool(name: string, input: Input): Promise<{ summary: string; i
 const fingerprint = (doc: Doc) => JSON.stringify({ ...doc, lastBackup: undefined });
 const undoable = new Map<string, { before: Doc; after: string; at: number }>();
 
+/** Remembers the planner from before a request's changes, so Undo can put it back. */
+async function rememberForUndo(before: Doc): Promise<string> {
+  const id = `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  undoable.set(id, { before, after: fingerprint(await readDoc()), at: Date.now() });
+  for (const [k, v] of undoable) if (Date.now() - v.at > 3600_000 || undoable.size > 20) undoable.delete(k);
+  return id;
+}
+
 export async function undoRequest(id: string): Promise<void> {
   const saved = undoable.get(id);
   if (!saved) throw new Error('This can no longer be undone.');
@@ -553,12 +562,30 @@ export async function askAssistant(request: string, history: { role: 'user' | 'a
     messages.push({ role: 'user', content: results });
   }
 
-  let undoId: string | undefined;
-  if (before && done.length) {
-    undoId = `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    undoable.set(undoId, { before, after: fingerprint(await readDoc()), at: Date.now() });
-    for (const [k, v] of undoable) if (Date.now() - v.at > 3600_000 || undoable.size > 20) undoable.delete(k);
-  }
+  const undoId = before && done.length ? await rememberForUndo(before) : undefined;
   return { reply: reply || (done.length ? 'Done.' : 'Nothing to do.'), done, failed, undoId };
+}
+
+/** The free Q box: typed commands (see lib/commands.ts), no AI involved. */
+export async function runCommand(request: string): Promise<AssistantResult> {
+  const before = await readDoc();
+  const res = interpretCommand(request.slice(0, 2000), before, todayKey());
+  if (res.kind === 'answer') return { reply: res.text, done: [], failed: [] };
+  const done: string[] = [];
+  const failed: string[] = [];
+  for (const a of res.actions) {
+    try {
+      done.push((await runTool(a.name, a.input)).summary);
+    } catch (err) {
+      failed.push((err as Error).message);
+    }
+  }
+  return { reply: '', done, failed, undoId: done.length ? await rememberForUndo(before) : undefined };
+}
+
+/** What the Q box calls: Claude when it's switched on in Settings, otherwise the free commands. */
+export async function answerRequest(request: string, history: { role: 'user' | 'assistant'; text: string }[] = []): Promise<AssistantResult> {
+  const { mode } = await assistantSettings();
+  return mode === 'claude' ? askAssistant(request, history) : runCommand(request);
 }
 

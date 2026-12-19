@@ -57,13 +57,13 @@ export default async function SettingsPage() {
 
         {onMac && (
           <section className="set-card" id="ask-claude">
-            <h2>Ask Claude (Q)</h2>
+            <h2>Q box</h2>
             <p>
-              Press <kbd>Q</kbd> anywhere and tell Claude what to change: add or move to-dos, log work, plan hours. To answer, Claude
-              reads your client and project names and open to-dos (through Anthropic&apos;s API). Every answer has an Undo button.
-              <kbd>N</kbd> still opens a blank New task.
+              Press <kbd>Q</kbd> anywhere to add, finish or move to-dos, log work and plan hours by typing. Every change has an Undo
+              button, and <kbd>N</kbd> still opens a blank New task. With Claude switched on, plain requests work too; Claude then
+              reads your client and project names and open to-dos to answer (through Anthropic&apos;s API).
             </p>
-            <AssistantSettingsForm keySaved={ask.keySaved} model={ask.model} />
+            <AssistantSettingsForm keySaved={ask.keySaved} model={ask.model} mode={ask.mode} />
           </section>
         )}
 

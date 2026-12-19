@@ -199,3 +199,17 @@ test('a refused key is reported as a setup problem; Haiku goes without the fallb
   assert.equal(seen[0].body.fallbacks, undefined);
   assert.doesNotMatch(seen[0].beta ?? '', /server-side-fallback/);
 });
+
+test('free commands make the change and can be undone, no Claude involved', async () => {
+  seen.length = 0;
+  const res = await assistant.runCommand('add Ink cover to Punderworld tomorrow');
+  assert.equal(seen.length, 0);
+  assert.equal(res.done.length, 1);
+  assert.match(res.done[0], /^Added "Ink cover" to Twice Rolled Tales › Punderworld \(due /);
+  assert.ok((await readDoc()).tasks.some((t) => t.title === 'Ink cover'));
+  await assistant.undoRequest(res.undoId!);
+  assert.ok(!(await readDoc()).tasks.some((t) => t.title === 'Ink cover'));
+  const help = await assistant.runCommand('help');
+  assert.match(help.reply, /Commands/);
+  assert.equal(help.undoId, undefined);
+});

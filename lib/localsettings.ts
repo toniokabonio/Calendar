@@ -7,6 +7,7 @@ import { promises as fs } from 'node:fs';
  * next to your data; the values are never sent back to the browser.
  */
 export type AssistantModel = 'opus' | 'haiku';
+export type AssistantMode = 'commands' | 'claude';
 
 interface LocalSettings {
   icsUrls?: string[];
@@ -14,6 +15,8 @@ interface LocalSettings {
   /** Anthropic API key for Ask Claude (the Q box) */
   anthropicKey?: string;
   assistantModel?: AssistantModel;
+  /** What the Q box uses: free typed commands, or Claude */
+  assistantMode?: AssistantMode;
 }
 
 const file = () => (process.env.DATA_FILE ? `${process.env.DATA_FILE}.settings.json` : null);
@@ -57,13 +60,14 @@ export function parseCalendarUrls(text: string): string[] {
     .filter((s) => /^https?:\/\/\S+$/i.test(s));
 }
 
-/** Ask Claude: the API key (if one was saved) and which Claude model answers. */
-export async function assistantSettings(): Promise<{ apiKey?: string; model: AssistantModel; keySaved: boolean }> {
+/**
+ * The Q box: free typed commands unless you switch to Claude (saving a key
+ * switches to Claude); the API key if one was saved, and which Claude model.
+ */
+export async function assistantSettings(): Promise<{ apiKey?: string; model: AssistantModel; keySaved: boolean; mode: AssistantMode }> {
   const saved = await read();
   const apiKey = saved.anthropicKey || undefined;
   const envModel = process.env.ASSISTANT_MODEL === 'haiku' ? 'haiku' : undefined;
-  return { apiKey, model: saved.assistantModel ?? envModel ?? 'opus', keySaved: !!apiKey };
+  const mode = saved.assistantMode ?? (apiKey || process.env.ANTHROPIC_API_KEY ? 'claude' : 'commands');
+  return { apiKey, model: saved.assistantModel ?? envModel ?? 'opus', keySaved: !!apiKey, mode };
 }
-
-/** Whether to offer Ask Claude at all: always on the Mac (it explains its own setup), online only with a key. */
-export const assistantOffered = () => settingsEditable() || !!process.env.ANTHROPIC_API_KEY;

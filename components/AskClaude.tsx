@@ -7,18 +7,22 @@ type Turn =
   | { role: 'user'; text: string }
   | { role: 'assistant'; text: string; done: string[]; failed: string[]; undoId?: string; undone?: boolean; setup?: boolean; error?: boolean };
 
-const EXAMPLES = [
-  'Add "Send layout to Wythe" to Book of Capers, due Friday',
-  'Log on Hopewell: inked pages 3 and 4',
-  'Plan "Layout fancying" for 2pm tomorrow',
-  "What's due this week?",
-];
+const EXAMPLES = {
+  claude: [
+    'Add "Send layout to Wythe" to Book of Capers, due Friday',
+    'Log on Hopewell: inked pages 3 and 4',
+    'Plan "Layout fancying" for 2pm tomorrow',
+    "What's due this week?",
+  ],
+  commands: ['add Send layout to Wythe to Book of Capers friday', 'log Hopewell: inked pages 3 and 4', 'plan Layout fancying 2pm tomorrow', 'due this week', 'help'],
+};
 
 /**
- * The Q box: type a request in plain words and Claude makes the changes
- * (add to-dos, log work, move things, plan hours). Each answer can be undone.
+ * The Q box: type a command (free) or, with Claude switched on, a request in
+ * plain words; the changes are made right away and each answer can be undone.
  */
-export function AskClaude() {
+export function AskClaude({ mode }: { mode: 'commands' | 'claude' }) {
+  const claude = mode === 'claude';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -98,12 +102,12 @@ export function AskClaude() {
       <div className="ask-inner">
         <header className="ask-head">
           <h2>
-            <span className="ask-mark" aria-hidden>✦</span> Ask Claude
+            <span className="ask-mark" aria-hidden>{claude ? '✦' : '›'}</span> {claude ? 'Ask Claude' : 'Quick command'}
           </h2>
           <div className="ask-head-actions">
             {turns.length > 0 && (
               <button type="button" className="linkish" onClick={() => setTurns([])} disabled={busy}>
-                New conversation
+                {claude ? 'New conversation' : 'Clear'}
               </button>
             )}
             <button type="button" className="icon-btn" aria-label="Close" onClick={() => dialogRef.current?.close()}>
@@ -115,9 +119,13 @@ export function AskClaude() {
         <div className="ask-list" ref={listRef}>
           {turns.length === 0 && (
             <div className="ask-empty">
-              <p>Tell me what to change in your planner: add or move to-dos, log work, plan hours, tag Priority.</p>
+              <p>
+                {claude
+                  ? 'Tell me what to change in your planner: add or move to-dos, log work, plan hours, tag Priority.'
+                  : 'Add, finish or move to-dos, log work and plan hours by typing a short command. Type "help" for the full list.'}
+              </p>
               <div className="ask-examples">
-                {EXAMPLES.map((ex) => (
+                {EXAMPLES[mode].map((ex) => (
                   <button key={ex} type="button" onClick={() => setText(ex)}>
                     {ex}
                   </button>
@@ -132,7 +140,7 @@ export function AskClaude() {
               </div>
             ) : (
               <div key={i} className={`ask-turn claude ${t.error ? 'is-error' : ''} ${t.undone ? 'is-undone' : ''}`}>
-                <p>{t.text}</p>
+                {t.text && <p>{t.text}</p>}
                 {t.setup && (
                   <p>
                     <a href="/settings#ask-claude">Open Settings › Ask Claude</a>
@@ -184,7 +192,7 @@ export function AskClaude() {
                 send(text);
               }
             }}
-            placeholder="e.g. Add &quot;Color flats&quot; to Punderworld, due Tuesday"
+            placeholder={claude ? 'e.g. Add "Color flats" to Punderworld, due Tuesday' : 'e.g. add Color flats to Punderworld tuesday  ·  "help" lists the commands'}
             maxLength={2000}
             disabled={busy}
           />

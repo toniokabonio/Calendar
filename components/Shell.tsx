@@ -4,9 +4,9 @@ import { authEnabled } from '@/lib/session';
 import { todayKey } from '@/lib/time';
 import { PlannerUI } from './PlannerUI';
 import { AskClaude } from './AskClaude';
-import { assistantOffered } from '@/lib/localsettings';
+import { assistantSettings } from '@/lib/localsettings';
 
-export function Shell({
+export async function Shell({
   data,
   active,
   refreshHref,
@@ -18,7 +18,8 @@ export function Shell({
   children: React.ReactNode;
 }) {
   const today = todayKey();
-  const ask = data.source === 'app' && assistantOffered();
+  const ask = data.source === 'app';
+  const askMode = ask ? (await assistantSettings()).mode : 'commands';
   const waitingCount = data.tasks.filter((t) => t.section === 'waiting' && !t.parentId).length;
   const loaded = new Date(data.loadedAt).toLocaleTimeString('en-US', {
     hour: 'numeric',
@@ -40,7 +41,7 @@ export function Shell({
             </button>
             {ask && (
               <button className="ask-claude" data-ask-claude="">
-                <span aria-hidden>✦</span> Ask Claude <kbd>Q</kbd>
+                <span aria-hidden>{askMode === 'claude' ? '✦' : '›'}</span> {askMode === 'claude' ? 'Ask Claude' : 'Quick command'} <kbd>Q</kbd>
               </button>
             )}
           </div>
@@ -110,7 +111,7 @@ export function Shell({
         {children}
       </main>
       <PlannerUI editable={data.source === 'app'} events={data.events} clients={data.clients} projects={data.projects} today={today} askOffered={ask} />
-      {ask && <AskClaude />}
+      {ask && <AskClaude mode={askMode} />}
     </div>
   );
 }
