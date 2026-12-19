@@ -96,6 +96,9 @@ if [ -f "$HERE/planner-timer.1s.sh" ]; then
   open -g "swiftbar://refreshallplugins" >/dev/null 2>&1
 fi
 
+# Leftovers from copying the app onto this Mac.
+rm -f "$HERE"/.part.[0-9][0-9] 2>/dev/null
+
 open "http://localhost:$PORT/week"
 echo
 echo "Done. Studio Planner is running on this Mac at http://localhost:$PORT"
