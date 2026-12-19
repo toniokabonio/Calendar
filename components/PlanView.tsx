@@ -154,7 +154,20 @@ export function PlanView({
             const evs = eventsIn(h);
             return (
               <div key={h} className={`plan-row ${h === nowHour ? 'now' : ''} ${date < today || (date === today && h < nowHour) ? 'past' : ''}`}>
-                <div className="plan-hour">{hourName(h)}</div>
+                <div className="plan-hour">
+                  {hourName(h)}
+                  <button
+                    className="timer-start"
+                    data-timer-start=""
+                    data-timer-label={
+                      inHour.length ? inHour.map((b) => b.title).join(' + ') : `${hourName(h)}–${hourName(h + 1)} focus hour`
+                    }
+                    data-timer-plans={inHour.filter((b) => b.taskId && !b.logged).map((b) => b.id).join(',')}
+                    title="Start a one-hour countdown for this hour"
+                  >
+                    ▶ Start timer
+                  </button>
+                </div>
                 <div className="plan-slot" data-drop-hour={h} data-plan-date={date}>
                   {evs.map((e) => (
                     <span key={e.id} className="plan-event" data-event-id={e.id}>

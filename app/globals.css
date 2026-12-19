@@ -626,3 +626,30 @@ body.dragging .plan-quick-area { color: transparent; border-color: transparent; 
 .plan-event { display: inline-flex; align-items: center; gap: 6px; }
 .peek-join { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .join-url { font-size: 11px; color: var(--ink-3); }
+
+/* ---------- Hour timer ---------- */
+.timer-video { position: fixed; left: 0; bottom: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+.plan-hour { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.plan-row { grid-template-columns: 92px minmax(0, 1fr); }
+.timer-start {
+  font: 600 10.5px var(--font); color: var(--ink-2); background: #fff; border: 1px solid var(--line); border-radius: 6px;
+  padding: 2px 6px; cursor: pointer; white-space: nowrap; opacity: .55; transition: opacity .1s;
+}
+.plan-row:hover .timer-start, .plan-row.now .timer-start { opacity: 1; }
+.timer-start:hover { color: var(--accent); border-color: #f0b4b6; background: #fff; }
+.timer-pill {
+  position: fixed; top: 8px; right: 12px; z-index: 70; display: flex; align-items: center; gap: 10px;
+  background: #1f2430; color: #fff; border-radius: 10px; padding: 6px 8px 8px 12px; max-width: 520px;
+  box-shadow: 0 8px 24px rgba(20, 24, 33, .25);
+}
+.timer-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.timer-time { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.timer-label { font-size: 12px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.timer-bar { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; background: rgba(255,255,255,.15); border-radius: 1px; overflow: hidden; }
+.timer-bar i { display: block; height: 100%; background: #e5484d; }
+.timer-actions { display: flex; gap: 4px; }
+.timer-actions button { font: 600 11px var(--font); border: 0; border-radius: 6px; padding: 4px 8px; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; white-space: nowrap; }
+.timer-actions button:hover { background: rgba(255,255,255,.22); }
+.timer-actions .timer-log { background: #0f9b8e; }
+.timer-pill.done { background: #b42318; animation: timer-flash 1s ease-in-out 3; }
+@keyframes timer-flash { 50% { transform: scale(1.04); } }
