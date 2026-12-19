@@ -11,6 +11,10 @@ export interface SubProject {
   clientId: string;
   /** e.g. "Eclipse › SWOMP" for nested projects */
   name: string;
+  /** Your order on the Clients board */
+  sort?: number;
+  /** Tagged Priority */
+  flagged?: boolean;
 }
 
 export type SectionKind = 'todo' | 'waiting';
@@ -23,6 +27,8 @@ export interface Task {
   projectId: string;
   section: SectionKind;
   priority: Priority;
+  /** Tagged Priority by you (it also counts as Priority when due within a day) */
+  flagged?: boolean;
   /** Local date YYYY-MM-DD in the app's time zone */
   dueDate?: string;
   /** Minutes after local midnight when the task has a time */

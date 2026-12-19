@@ -15,6 +15,7 @@ function toTask(t: TaskRec, commentCount: number): Task {
     projectId: t.projectId ?? t.clientId,
     section: t.section,
     priority: t.priority,
+    flagged: !!t.flagged,
     dueDate: t.dueDate ?? undefined,
     dueMinutes: t.dueMinutes ?? undefined,
     durationMinutes: t.durationMinutes ?? undefined,
@@ -47,7 +48,7 @@ export function viewOf(doc: Doc): Pick<PlannerData, 'clients' | 'projects' | 'ta
       .filter((p) => p.clientId === clientId && p.parentId === parentId)
       .sort(bySort)
       .forEach((p) => {
-        projects.push({ id: p.id, clientId: p.clientId, name: pathName(p.id) });
+        projects.push({ id: p.id, clientId: p.clientId, name: pathName(p.id), sort: p.sort, flagged: !!p.flagged });
         add(p.id, clientId);
       });
   };
@@ -123,6 +124,7 @@ export interface TaskInput {
   projectId: string;
   section?: SectionKind;
   priority?: Priority;
+  flagged?: boolean;
   dueDate?: string | null;
   dueMinutes?: number | null;
   durationMinutes?: number | null;
@@ -160,6 +162,7 @@ export async function createTask(input: TaskInput): Promise<string> {
       notes: input.notes?.trim() || null,
       section: input.section ?? 'todo',
       priority: input.priority ?? 4,
+      flagged: !!input.flagged,
       dueDate: input.dueDate || null,
       dueMinutes: input.dueMinutes ?? null,
       durationMinutes: input.durationMinutes ?? null,
@@ -191,6 +194,7 @@ export async function updateTask(id: string, input: Partial<TaskInput>): Promise
       t.waitingSince = input.section === 'waiting' ? todayKey() : null;
     }
     if (input.priority !== undefined) t.priority = input.priority;
+    if (input.flagged !== undefined) t.flagged = input.flagged;
     if (input.dueDate !== undefined) t.dueDate = input.dueDate || null;
     if (input.dueMinutes !== undefined) t.dueMinutes = input.dueMinutes;
     if (input.durationMinutes !== undefined) t.durationMinutes = input.durationMinutes;
@@ -267,6 +271,24 @@ export async function createClient(name: string): Promise<string> {
     const id = newId('c');
     doc.clients.push({ id, name: name.trim(), color: clientColor(name, doc.clients.length), sort: doc.clients.length });
     return id;
+  });
+}
+
+export async function setProjectFlag(id: string, flagged: boolean): Promise<void> {
+  await mutate((doc) => {
+    const p = doc.projects.find((x) => x.id === id);
+    if (!p) throw new Error('That project no longer exists');
+    p.flagged = flagged;
+  });
+}
+
+/** Saves your order of a client's projects on the Clients board. */
+export async function reorderProjects(clientId: string, ids: string[]): Promise<void> {
+  await mutate((doc) => {
+    ids.forEach((id, i) => {
+      const p = doc.projects.find((x) => x.id === id && x.clientId === clientId);
+      if (p) p.sort = i;
+    });
   });
 }
 

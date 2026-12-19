@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import type { CalEvent, Client, Priority, SectionKind, SubProject } from '@/lib/model';
+import type { CalEvent, Client, SectionKind, SubProject } from '@/lib/model';
 import {
   addCommentAction,
   completeTaskAction,
@@ -10,6 +10,8 @@ import {
   deleteTaskAction,
   getTaskAction,
   reopenTaskAction,
+  reorderProjectsAction,
+  setProjectFlagAction,
   saveEventNoteAction,
   updateTaskAction,
 } from '@/app/actions';
@@ -17,6 +19,7 @@ import { matchProject, parseQuickAdd } from '@/lib/quickadd';
 import { parseRule } from '@/lib/recurrence';
 import { formatMinutes, shortDate } from '@/lib/time';
 import type { TaskDetail } from '@/lib/store';
+import { urgency } from '@/lib/urgency';
 
 const HOUR_PX = 48;
 
@@ -32,7 +35,7 @@ interface Draft {
   title: string;
   projectId: string;
   section: SectionKind;
-  priority: Priority;
+  flagged: boolean;
   dueDate: string;
   dueTime: string;
   durationMinutes: string;
@@ -213,7 +216,7 @@ export function PlannerUI({
         title: '',
         projectId: defaults.projectId || defaultProject,
         section: defaults.section ?? 'todo',
-        priority: 4,
+        flagged: false,
         dueDate: defaults.dueDate ?? '',
         dueTime: defaults.dueTime ?? '',
         durationMinutes: '',
@@ -241,7 +244,7 @@ export function PlannerUI({
       title: t.title,
       projectId: t.projectId,
       section: t.section,
-      priority: t.priority,
+      flagged: !!t.flagged,
       dueDate: t.dueDate ?? '',
       dueTime: toTime(t.dueMinutes),
       durationMinutes: t.durationMinutes ? String(t.durationMinutes) : '',
@@ -254,6 +257,8 @@ export function PlannerUI({
     });
     if (!dialogRef.current?.open) dialogRef.current?.showModal();
   }, []);
+
+  const autoPriority = (t: TaskDetail) => urgency(t, today) === 'due';
 
   const loadPeek = useCallback(async (id: string) => {
     const res = await getTaskAction(id);
@@ -321,6 +326,17 @@ export function PlannerUI({
         });
         return;
       }
+      const flag = target.closest('[data-project-flag]');
+      if (flag) {
+        e.preventDefault();
+        e.stopPropagation();
+        const on = !flag.getAttribute('data-flagged');
+        setProjectFlagAction(flag.getAttribute('data-project-flag')!, on).then((res) => {
+          showToast({ text: res.ok ? (on ? 'Project marked Priority' : 'Priority removed') : res.error });
+          refresh();
+        });
+        return;
+      }
       const back = target.closest('[data-set-section]');
       if (back) {
         e.preventDefault();
@@ -381,9 +397,29 @@ export function PlannerUI({
 
     let dragId: string | null = null;
     const zoneOf = (el: Element | null) => el?.closest('[data-drop-date], [data-drop-project]') as HTMLElement | null;
+    // Reordering projects on the Clients board, by the handle on each card.
+    let projDrag: { id: string; client: string } | null = null;
+    const clearMarks = () => document.querySelectorAll('.reorder-before, .reorder-after').forEach((n) => n.classList.remove('reorder-before', 'reorder-after'));
+    const reorderZone = (e: DragEvent) => {
+      const card = (e.target as Element).closest('[data-reorder-id]') as HTMLElement | null;
+      if (!card || !projDrag || card.dataset.client !== projDrag.client) return null;
+      const r = card.getBoundingClientRect();
+      return { card, after: e.clientY > r.top + r.height / 2 };
+    };
+
     const onDragStart = (e: DragEvent) => {
       setPeek(null);
       setEvPeek(null);
+      const handle = (e.target as Element).closest('[data-project-drag]');
+      if (handle) {
+        const card = handle.closest('[data-reorder-id]') as HTMLElement;
+        projDrag = { id: handle.getAttribute('data-project-drag')!, client: card.dataset.client! };
+        e.dataTransfer?.setData('text/plain', projDrag.id);
+        e.dataTransfer?.setDragImage(card, 20, 20);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+        card.classList.add('reordering');
+        return;
+      }
       const t = (e.target as Element).closest('[data-task-id][draggable="true"]');
       if (!t) return;
       dragId = t.getAttribute('data-task-id');
@@ -392,6 +428,14 @@ export function PlannerUI({
       document.body.classList.add('dragging');
     };
     const onDragOver = (e: DragEvent) => {
+      if (projDrag) {
+        const z = reorderZone(e);
+        clearMarks();
+        if (!z || z.card.dataset.reorderId === projDrag.id) return;
+        e.preventDefault();
+        z.card.classList.add(z.after ? 'reorder-after' : 'reorder-before');
+        return;
+      }
       if (!dragId) return;
       const zone = zoneOf(e.target as Element);
       if (!zone) return;
@@ -401,10 +445,27 @@ export function PlannerUI({
     };
     const onDragEnd = () => {
       dragId = null;
+      projDrag = null;
+      clearMarks();
+      document.querySelectorAll('.reordering').forEach((n) => n.classList.remove('reordering'));
       document.body.classList.remove('dragging');
       document.querySelectorAll('.drop-hover').forEach((n) => n.classList.remove('drop-hover'));
     };
     const onDrop = async (e: DragEvent) => {
+      if (projDrag) {
+        const moving = projDrag;
+        const z = reorderZone(e);
+        onDragEnd();
+        if (!z || z.card.dataset.reorderId === moving.id) return;
+        e.preventDefault();
+        const list = z.card.closest('.client-cards')!;
+        const ids = [...list.querySelectorAll('[data-reorder-id]')].map((n) => (n as HTMLElement).dataset.reorderId!).filter((x) => x !== moving.id);
+        ids.splice(ids.indexOf(z.card.dataset.reorderId!) + (z.after ? 1 : 0), 0, moving.id);
+        const res = await reorderProjectsAction(moving.client, ids);
+        showToast({ text: res.ok ? 'Order saved' : res.error });
+        refresh();
+        return;
+      }
       const id = dragId;
       const zone = zoneOf(e.target as Element);
       onDragEnd();
@@ -475,7 +536,7 @@ export function PlannerUI({
     const fields = {
       projectId: draft.projectId,
       section: draft.section,
-      priority: draft.priority,
+      flagged: draft.flagged,
       dueDate: draft.dueDate || null,
       dueMinutes: fromTime(draft.dueTime),
       durationMinutes: draft.durationMinutes ? Number(draft.durationMinutes) : null,
@@ -485,7 +546,7 @@ export function PlannerUI({
     if (parsed) {
       title = parsed.title;
       if (parsedProject) fields.projectId = parsedProject.id;
-      if (parsed.priority) fields.priority = parsed.priority;
+      if (parsed.flagged) fields.flagged = true;
       if (parsed.waiting) fields.section = 'waiting';
       if (parsed.dueDate) fields.dueDate = parsed.dueDate;
       if (parsed.dueMinutes != null) fields.dueMinutes = parsed.dueMinutes;
@@ -561,7 +622,7 @@ export function PlannerUI({
   const shown = draft && {
     projectId: parsedProject?.id ?? draft.projectId,
     section: parsed?.waiting ? ('waiting' as const) : draft.section,
-    priority: parsed?.priority ?? draft.priority,
+    flagged: parsed?.flagged || draft.flagged,
     dueDate: parsed?.dueDate ?? draft.dueDate,
     dueTime: parsed?.dueMinutes != null ? toTime(parsed.dueMinutes) : draft.dueTime,
     durationMinutes: parsed?.durationMinutes ? String(parsed.durationMinutes) : draft.durationMinutes,
@@ -608,7 +669,7 @@ export function PlannerUI({
               onChange={(e) => set('title', e.target.value)}
               placeholder={draft.id ? 'Task name' : 'e.g. Cover sketch tomorrow 2pm p1 #Hopewell'}
             />
-            {parsed && (parsedProject || parsed.dueDate || parsed.priority || parsed.recurrence || parsed.durationMinutes || parsed.waiting) && (
+            {parsed && (parsedProject || parsed.dueDate || parsed.flagged || parsed.recurrence || parsed.durationMinutes || parsed.waiting) && (
               <div className="parsed">
                 {parsedProject && <span className="pchip proj">{parsedProject.name}</span>}
                 {parsed.dueDate && (
@@ -617,7 +678,7 @@ export function PlannerUI({
                     {parsed.dueMinutes != null && `, ${formatMinutes(parsed.dueMinutes)}`}
                   </span>
                 )}
-                {parsed.priority && <span className="pchip">P{parsed.priority}</span>}
+                {parsed.flagged && <span className="pchip pri">⚑ Priority</span>}
                 {parsed.recurrence && <span className="pchip">↻ {parsed.recurrence}</span>}
                 {parsed.durationMinutes && <span className="pchip">{parsed.durationMinutes} min</span>}
                 {parsed.waiting && <span className="pchip">Waiting</span>}
@@ -655,13 +716,9 @@ export function PlannerUI({
               </div>
               <div className="field">
                 <span>Priority</span>
-                <div className="seg prio">
-                  {([1, 2, 3, 4] as const).map((p) => (
-                    <button key={p} type="button" className={`${shown!.priority === p ? 'on' : ''} p${p}`} onClick={() => set('priority', p)}>
-                      P{p}
-                    </button>
-                  ))}
-                </div>
+                <button type="button" className={`pri-toggle ${shown!.flagged ? 'on' : ''}`} onClick={() => set('flagged', !draft.flagged)} aria-pressed={shown!.flagged}>
+                  ⚑ {shown!.flagged ? 'Priority' : 'Mark as Priority'}
+                </button>
               </div>
               <label>
                 Date
@@ -793,7 +850,6 @@ export function PlannerUI({
                   }}
                 />
                 <div className="peek-title">
-                  {peek.detail.priority <= 2 && <span className={`pflag ${peek.detail.priority === 2 ? 'p2' : ''}`}>P{peek.detail.priority}</span>}
                   {peek.detail.title}
                 </div>
                 <button type="button" className="icon-btn" onClick={() => setPeek(null)} aria-label="Close">×</button>
@@ -801,6 +857,20 @@ export function PlannerUI({
               <div className="peek-meta">
                 <span className="peek-proj"><span className="swatch" />{peek.detail.projectName}</span>
                 {peek.detail.section === 'waiting' && <span className="pchip">Waiting</span>}
+                <button
+                  type="button"
+                  className={`pri-toggle small ${peek.detail.flagged || autoPriority(peek.detail) ? 'on' : ''}`}
+                  title={!peek.detail.flagged && autoPriority(peek.detail) ? 'Priority because it is due within a day' : undefined}
+                  onClick={async () => {
+                    const id = peek.id;
+                    const res = await updateTaskAction(id, { flagged: !peek.detail!.flagged });
+                    if (!res.ok) return showToast({ text: res.error });
+                    loadPeek(id);
+                    refresh();
+                  }}
+                >
+                  ⚑ {peek.detail.flagged ? 'Priority' : autoPriority(peek.detail) ? 'Priority (due soon)' : 'Mark Priority'}
+                </button>
                 {peek.detail.dueDate && (
                   <span>
                     {shortDate(peek.detail.dueDate)}

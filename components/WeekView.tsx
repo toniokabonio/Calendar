@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { CalEvent, Client, PlannerData, SubProject, Task } from '@/lib/model';
 import { addDays, dayLabel, formatMinutes, shortDate, todayKey, zoned } from '@/lib/time';
+import { isPriority, priorityFirst, urgencyClass } from '@/lib/urgency';
 
 const HOUR_PX = 48;
 const DEFAULT_TASK_MIN = 30;
@@ -41,15 +42,14 @@ function layout(items: Item[]): Placed[] {
   return placed;
 }
 
-function TaskChip({ task, client, project, compact, editable }: { task: Task; client?: Client; project?: SubProject; compact?: boolean; editable?: boolean }) {
-  const className = `task-chip ${task.section === 'waiting' ? 'waiting' : ''} ${task.priority === 1 ? 'p1' : ''}`;
+function TaskChip({ task, client, project, compact, editable, today }: { task: Task; client?: Client; project?: SubProject; compact?: boolean; editable?: boolean; today: string }) {
+  const className = `task-chip ${task.section === 'waiting' ? 'waiting' : ''} ${urgencyClass(task, today)}`;
   const style = { '--c': client?.color ?? '#888' } as React.CSSProperties;
   const title = `${task.title}${project ? ` · ${project.name}` : client ? ` · ${client.name}` : ''}`;
   const body = (
     <>
       <span className="chip-title">
-        {task.priority === 1 && <span className="pflag">P1</span>}
-        {task.priority === 2 && <span className="pflag p2">P2</span>}
+        {isPriority(task, today) && <span className="pri-mark" aria-label="Priority">⚑ </span>}
         {task.title}
         {task.recurring && <span className="recur" aria-label="Repeats"> ↻</span>}
       </span>
@@ -82,7 +82,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
   const inWeek = data.tasks.filter((t) => t.dueDate && t.dueDate >= weekStart && t.dueDate <= weekEnd);
   const overdue = data.tasks
     .filter((t) => t.dueDate && t.dueDate < today && t.section === 'todo')
-    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!) || a.priority - b.priority);
+    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
   const showOverdue = today >= weekStart && today <= weekEnd && overdue.length > 0;
 
   const timed: Record<string, Item[]> = {};
@@ -103,7 +103,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
       timed[t.dueDate!].push({ kind: 'task', id: t.id, start: t.dueMinutes, end: Math.min(1440, t.dueMinutes + Math.max(dur, MIN_DRAW_MIN)), task: t });
     }
   }
-  days.forEach((d) => allDay[d].tasks.sort((a, b) => a.priority - b.priority || Number(a.section === 'waiting') - Number(b.section === 'waiting')));
+  days.forEach((d) => (allDay[d].tasks = priorityFirst(allDay[d].tasks.sort((a, b) => Number(a.section === 'waiting') - Number(b.section === 'waiting')), today)));
 
   // Visible hours: 8am–7pm, stretched to fit anything earlier or later.
   const allTimed = Object.values(timed).flat();
@@ -117,7 +117,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
   const gridHeight = hours.length * HOUR_PX;
   const now = zoned(new Date());
 
-  const p1Week = inWeek.filter((t) => t.priority === 1 && t.section === 'todo').length;
+  const priorityWeek = inWeek.filter((t) => isPriority(t, today)).length;
   const meetingMin = data.events.filter((e) => !e.allDay && e.date >= weekStart && e.date <= weekEnd).reduce((s, e) => s + (e.endMinutes - e.startMinutes), 0);
   const waiting = data.tasks.filter((t) => t.section === 'waiting' && !t.parentId).length;
 
@@ -132,7 +132,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
           <h1>{title}</h1>
           <div className="stats">
             <span><b>{inWeek.filter((t) => t.section === 'todo').length}</b> tasks due</span>
-            <span><b>{p1Week}</b> P1</span>
+            <span><b>{priorityWeek}</b> priority</span>
             <span><b>{Math.round((meetingMin / 60) * 10) / 10}h</b> in meetings</span>
             <span><b>{waiting}</b> waiting on others</span>
           </div>
@@ -155,7 +155,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
             {overdue.slice(0, 12).map((t) => (
               <div key={t.id} className="overdue-item">
                 <span className="overdue-date">{shortDate(t.dueDate!)}</span>
-                <TaskChip task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} compact editable={editable} />
+                <TaskChip today={today} task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} compact editable={editable} />
               </div>
             ))}
           </div>
@@ -196,7 +196,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
                 <button className="cell-add" data-new-task="" data-date={d} aria-label="Add task on this day">＋</button>
               )}
               {allDay[d].tasks.map((t) => (
-                <TaskChip key={t.id} task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} editable={editable} />
+                <TaskChip today={today} key={t.id} task={t} client={clientById.get(t.clientId)} project={projectById.get(t.projectId)} editable={editable} />
               ))}
             </div>
           ))}
@@ -242,13 +242,13 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
                 }
                 const t = item.task;
                 const client = clientById.get(t.clientId);
-                const cls = `block task ${height <= 30 ? 'short' : ''} ${t.section === 'waiting' ? 'waiting' : ''} ${t.priority === 1 ? 'p1' : ''}`;
+                const cls = `block task ${height <= 30 ? 'short' : ''} ${t.section === 'waiting' ? 'waiting' : ''} ${urgencyClass(t, today)}`;
                 const bstyle = { ...style, '--c': client?.color ?? '#888' } as React.CSSProperties;
                 const btitle = `${t.title}\n${projectById.get(t.projectId)?.name ?? client?.name ?? ''}`;
                 const inner = (
                   <>
                     <span className="block-title">
-                      {t.priority === 1 && <span className="pflag">P1</span>}
+                      {isPriority(t, today) && <span className="pri-mark" aria-label="Priority">⚑ </span>}
                       {t.title}
                       {t.recurring && <span className="recur"> ↻</span>}
                     </span>

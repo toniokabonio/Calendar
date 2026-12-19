@@ -22,7 +22,7 @@ function Row({ task, project, client, today, editable }: { task: Task; project?:
   const followUpLate = task.dueDate && task.dueDate <= today;
   return (
     <li
-      className={`wrow ${ageClass(days)} ${editable ? 'editable' : ''}`}
+      className={`wrow ${ageClass(days)} ${editable ? 'editable' : ''} ${task.flagged ? 'is-priority' : ''}`}
       style={{ '--c': client.color } as React.CSSProperties}
       data-task-id={editable ? task.id : undefined}
       draggable={editable ? 'true' : undefined}
@@ -31,8 +31,7 @@ function Row({ task, project, client, today, editable }: { task: Task; project?:
       <div className="wrow-main">
         {editable ? (
           <span className="wrow-title">
-            {task.priority === 1 && <span className="pflag">P1</span>}
-            {task.priority === 2 && <span className="pflag p2">P2</span>}
+            {task.flagged && <span className="pri-mark" aria-label="Priority">⚑ </span>}
             {task.title}
             {!!task.commentCount && <span className="subcount"> 💬{task.commentCount}</span>}
           </span>
@@ -62,7 +61,7 @@ export function WaitingView({ data }: { data: PlannerData }) {
   const editable = data.source === 'app';
   const projects = new Map(data.projects.map((p) => [p.id, p]));
   const age = (t: Task) => (t.waitingSince ? daysBetween(t.waitingSince, today) : -1);
-  const waiting = data.tasks.filter((t) => t.section === 'waiting' && !t.parentId).sort((a, b) => age(b) - age(a));
+  const waiting = data.tasks.filter((t) => t.section === 'waiting' && !t.parentId).sort((a, b) => Number(!a.flagged) - Number(!b.flagged) || age(b) - age(a));
   const stale = waiting.filter((t) => age(t) >= STALE).length;
   const followUps = waiting.filter((t) => t.dueDate && t.dueDate <= today).length;
   const oldest = waiting[0] && waiting[0].waitingSince ? age(waiting[0]) : null;

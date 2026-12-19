@@ -25,6 +25,7 @@ export interface TaskFields {
   projectId?: string;
   section?: SectionKind;
   priority?: Priority;
+  flagged?: boolean;
   dueDate?: string | null;
   dueMinutes?: number | null;
   durationMinutes?: number | null;
@@ -59,6 +60,14 @@ export async function deleteTaskAction(id: string) {
 
 export async function addCommentAction(taskId: string, body: string) {
   return guard(() => store.addComment(taskId, body));
+}
+
+export async function setProjectFlagAction(id: string, flagged: boolean) {
+  return guard(() => store.setProjectFlag(id, flagged));
+}
+
+export async function reorderProjectsAction(clientId: string, ids: string[]) {
+  return guard(() => store.reorderProjects(clientId, ids));
 }
 
 export async function saveEventNoteAction(key: string, text: string) {

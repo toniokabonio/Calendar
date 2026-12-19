@@ -9,6 +9,8 @@ export interface Parsed {
   dueMinutes?: number;
   durationMinutes?: number;
   priority?: 1 | 2 | 3 | 4;
+  /** "!" or "!priority" tags the task Priority */
+  flagged?: boolean;
   recurrence?: string;
   projectQuery?: string;
   waiting?: boolean;
@@ -72,6 +74,11 @@ export function parseQuickAdd(input: string, today: string): Parsed {
   if (pr) {
     out.priority = Number(pr[1]) as 1 | 2 | 3 | 4;
     s = s.replace(pr[0], ' ');
+  }
+
+  if (/\s(!|!priority)(?=\s)/i.test(s)) {
+    out.flagged = true;
+    s = s.replace(/\s(!|!priority)(?=\s)/i, ' ');
   }
 
   if (/\s(waiting|!waiting)(?=\s)/i.test(s)) {

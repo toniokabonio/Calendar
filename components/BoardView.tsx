@@ -1,10 +1,11 @@
-import type { Client, PlannerData, Task } from '@/lib/model';
+import type { Client, PlannerData, SubProject, Task } from '@/lib/model';
 import { shortDate, todayKey } from '@/lib/time';
+import { isPriority, priorityFirst, urgencyClass } from '@/lib/urgency';
 
 function byUrgency(a: Task, b: Task): number {
   if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
   if (!!a.dueDate !== !!b.dueDate) return a.dueDate ? -1 : 1;
-  return a.priority - b.priority;
+  return 0;
 }
 
 function TaskLine({ task, today, subCount, editable }: { task: Task; today: string; subCount: number; editable: boolean }) {
@@ -12,17 +13,18 @@ function TaskLine({ task, today, subCount, editable }: { task: Task; today: stri
   const dueToday = task.dueDate === today;
   return (
     <li
-      className={`tline ${task.priority === 1 ? 'p1' : task.priority === 2 ? 'p2' : ''} ${editable ? 'editable' : ''}`}
+      className={`tline ${editable ? 'editable' : ''} ${urgencyClass(task, today)}`}
       data-task-id={editable ? task.id : undefined}
       draggable={editable ? 'true' : undefined}
     >
       {editable ? (
         <button className="check round" data-complete={task.id} aria-label="Complete task" />
       ) : (
-        <span className="prio-dot" aria-label={task.priority <= 2 ? `P${task.priority}` : undefined} />
+        <span className="prio-dot" />
       )}
       {editable ? (
         <span className="tline-title">
+          {isPriority(task, today) && <span className="pri-mark" aria-label="Priority">⚑ </span>}
           {task.title}
           {task.recurring && <span className="recur"> ↻</span>}
           {subCount > 0 && <span className="subcount"> +{subCount}</span>}
@@ -49,6 +51,8 @@ function ProjectCard({
   client,
   today,
   editable,
+  flagged = false,
+  reorderable = false,
 }: {
   id: string;
   name: string;
@@ -56,26 +60,37 @@ function ProjectCard({
   client: Client;
   today: string;
   editable: boolean;
+  flagged?: boolean;
+  reorderable?: boolean;
 }) {
   const top = tasks.filter((t) => !t.parentId);
   const subs = new Map<string, number>();
   tasks.forEach((t) => t.parentId && subs.set(t.parentId, (subs.get(t.parentId) ?? 0) + 1));
-  const todo = top.filter((t) => t.section === 'todo').sort(byUrgency);
-  const waiting = top.filter((t) => t.section === 'waiting').sort(byUrgency);
-  const p1 = todo.filter((t) => t.priority === 1).length;
+  const todo = priorityFirst(top.filter((t) => t.section === 'todo').sort(byUrgency), today);
+  const waiting = priorityFirst(top.filter((t) => t.section === 'waiting').sort(byUrgency), today);
   const next = todo.find((t) => t.dueDate);
   const late = todo.some((t) => t.dueDate && t.dueDate < today);
   const shown = todo.slice(0, 5);
 
   return (
     <article
-      className={`pcard ${top.length === 0 ? 'empty' : ''}`}
+      className={`pcard ${todo.length === 0 ? 'empty' : ''} ${flagged ? 'is-priority' : ''}`}
       style={{ '--c': client.color } as React.CSSProperties}
       data-drop-project={editable ? id : undefined}
+      data-reorder-id={editable && reorderable ? id : undefined}
+      data-client={client.id}
     >
       <header className="pcard-head">
+        {editable && reorderable && (
+          <span className="pcard-handle" draggable="true" data-project-drag={id} title="Drag to reorder" aria-label="Drag to reorder">⠿</span>
+        )}
         <h3>{name}</h3>
-        {p1 > 0 && <span className="pflag">P1 ×{p1}</span>}
+        {flagged && <span className="ptag">Priority</span>}
+        {editable && reorderable && (
+          <button className={`flag-btn ${flagged ? 'on' : ''}`} data-project-flag={id} data-flagged={flagged ? '1' : ''} title={flagged ? 'Remove Priority' : 'Mark as Priority'} aria-label={flagged ? 'Remove Priority' : 'Mark as Priority'}>
+            ⚑
+          </button>
+        )}
       </header>
       <div className="pcard-counts">
         <span className="count todo"><b>{todo.length}</b> to do</span>
@@ -119,6 +134,27 @@ function ProjectCard({
   );
 }
 
+/**
+ * A client's cards: projects with something to do first (Priority ones on top,
+ * then your own order), projects with nothing to do at the bottom.
+ */
+function cardsFor(c: Client, projects: SubProject[], tasks: Task[]) {
+  const direct = tasks.filter((t) => t.projectId === c.id);
+  const cards = projects.map((p, i) => ({
+    id: p.id,
+    name: p.name,
+    general: false,
+    flagged: !!p.flagged,
+    sort: p.sort ?? i,
+    tasks: tasks.filter((t) => t.projectId === p.id),
+  }));
+  if (direct.length > 0 || projects.length === 0) cards.unshift({ id: c.id, name: c.name, general: true, flagged: false, sort: -1, tasks: direct });
+  const hasTodo = (x: (typeof cards)[number]) => x.tasks.some((t) => !t.parentId && t.section === 'todo');
+  return cards.sort(
+    (a, b) => Number(!hasTodo(a)) - Number(!hasTodo(b)) || Number(!a.flagged) - Number(!b.flagged) || a.sort - b.sort,
+  );
+}
+
 export function BoardView({ data }: { data: PlannerData }) {
   const today = todayKey();
   const editable = data.source === 'app';
@@ -149,12 +185,23 @@ export function BoardView({ data }: { data: PlannerData }) {
                 <span className="client-count">{clientTasks.length}</span>
               </header>
               <div className="client-cards">
-                {(direct.length > 0 || projects.length === 0) && (
-                  <ProjectCard id={c.id} name={projects.length ? 'General' : c.name} tasks={direct} client={c} today={today} editable={editable} />
+                {cardsFor(c, projects, data.tasks).map((card) =>
+                  card.general ? (
+                    <ProjectCard key={card.id} id={card.id} name={projects.length ? 'General' : c.name} tasks={card.tasks} client={c} today={today} editable={editable} />
+                  ) : (
+                    <ProjectCard
+                      key={card.id}
+                      id={card.id}
+                      name={card.name}
+                      tasks={card.tasks}
+                      client={c}
+                      today={today}
+                      editable={editable}
+                      flagged={card.flagged}
+                      reorderable
+                    />
+                  ),
                 )}
-                {projects.map((p) => (
-                  <ProjectCard key={p.id} id={p.id} name={p.name} tasks={data.tasks.filter((t) => t.projectId === p.id)} client={c} today={today} editable={editable} />
-                ))}
               </div>
             </section>
           );

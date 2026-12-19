@@ -31,3 +31,9 @@ test('project matching ignores case and spacing', () => {
   assert.equal(matchProject('foldafreak3', opts)?.id, '2');
   assert.equal(matchProject('hope', opts)?.id, '3');
 });
+
+test('"!" tags a task Priority', () => {
+  const p = parseQuickAdd('Send proofs ! tomorrow', '2026-12-19');
+  assert.equal(p.flagged, true);
+  assert.equal(p.title, 'Send proofs');
+});

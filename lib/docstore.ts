@@ -7,7 +7,7 @@ import { todayKey } from './time';
 // project's private Blob store; locally (DATA_FILE=path) it's a plain file.
 
 export interface ClientRec { id: string; name: string; color: string; sort: number; todoistId?: string }
-export interface ProjectRec { id: string; clientId: string; parentId: string | null; name: string; sort: number; todoistId?: string }
+export interface ProjectRec { id: string; clientId: string; parentId: string | null; name: string; sort: number; flagged?: boolean; todoistId?: string }
 export interface TaskRec {
   id: string;
   clientId: string;
@@ -17,6 +17,7 @@ export interface TaskRec {
   notes: string | null;
   section: 'todo' | 'waiting';
   priority: 1 | 2 | 3 | 4;
+  flagged?: boolean;
   dueDate: string | null;
   dueMinutes: number | null;
   durationMinutes: number | null;
