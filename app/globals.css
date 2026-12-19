@@ -351,6 +351,10 @@ body.dragging [data-drop-date], body.dragging [data-drop-project] { transition: 
 .status-list li::before { content: '○'; position: absolute; left: 0; color: var(--ink-3); }
 .status-list li.ok::before { content: '●'; color: #3aa655; }
 .status-list li.todo::before { content: '○'; color: #d9a21b; }
+.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--ink-2); line-height: 1.5; }
+.steps .btn { margin-left: 6px; padding: 3px 10px; font-size: 12px; vertical-align: baseline; }
+.steps a:not(.btn) { color: var(--accent); }
+.set-card code { overflow-wrap: anywhere; }
 .import { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .import-result p { margin: 0; }
 .import-result ul { margin: 6px 0 0; padding-left: 18px; }

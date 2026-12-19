@@ -1,12 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { planLogAction } from '@/app/actions';
+import { planLogAction, timerGetAction, timerSaveAction } from '@/app/actions';
 
 /**
  * The hour timer. It shows in the app's top-right corner and, on request, in a
  * small always-on-top window (picture in picture) that you can park in the
  * top-right corner of your screen. It survives page changes and reloads.
+ *
+ * The server holds the running timer so the Mac menu bar can show it (and stop
+ * it); this browser keeps a copy for instant display and checks in regularly.
  */
 
 interface Timer {
@@ -66,19 +69,79 @@ export function TimerHost() {
   const audioRef = useRef<AudioContext | null>(null);
   const baseTitle = useRef<string>('');
 
-  const update = useCallback((t: Timer | null) => {
+  const closeFloatRef = useRef<() => void>(() => {});
+  /** Counts local changes, so a server answer that predates one is ignored. */
+  const rev = useRef(0);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Show a timer here (and in other tabs) without telling the server. */
+  const apply = useCallback((t: Timer | null) => {
+    if (!t && timerRef.current) closeFloatRef.current();
     timerRef.current = t;
     setTimer(t);
     save(t);
   }, []);
 
+  /** A change made here: show it at once, then save it for the menu bar. */
+  const update = useCallback(
+    (t: Timer | null) => {
+      rev.current++;
+      apply(t);
+      const body = t && { label: t.label, startedAt: t.startedAt, endsAt: t.endsAt, planIds: t.planIds };
+      saving.current = saving.current.then(() => timerSaveAction(body)).catch(() => {});
+    },
+    [apply],
+  );
+
+  /** Ask the server for the timer (it may have been stopped from the menu bar). */
+  const pull = useCallback(async () => {
+    await saving.current;
+    const at = rev.current;
+    const res = await timerGetAction().catch(() => null);
+    if (!res?.ok || at !== rev.current) return;
+    const s = res.value ?? null;
+    const cur = timerRef.current;
+    if (!s) {
+      if (cur) apply(null);
+      return;
+    }
+    const same = !!cur && cur.startedAt === s.startedAt && cur.endsAt === s.endsAt && cur.label === s.label;
+    if (same) return;
+    const sameHour = !!cur && cur.startedAt === s.startedAt && cur.endsAt === s.endsAt;
+    apply({ ...s, ended: sameHour ? cur!.ended : s.endsAt <= Date.now() });
+  }, [apply]);
+
   // Pick up a running timer after a reload, and from other tabs.
   useEffect(() => {
-    update(load());
+    timerRef.current = load();
+    setTimer(timerRef.current);
     const onStorage = (e: StorageEvent) => e.key === KEY && ((timerRef.current = load()), setTimer(timerRef.current));
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [update]);
+  }, []);
+
+  // Check in with the server: now, when you come back to the page, and every
+  // 15 seconds while a timer runs (30 when none does, a minute in the background).
+  useEffect(() => {
+    let stopped = false;
+    let handle: ReturnType<typeof setTimeout>;
+    const loop = async () => {
+      await pull();
+      if (stopped) return;
+      const visible = document.visibilityState === 'visible';
+      handle = setTimeout(loop, !visible ? 60_000 : timerRef.current ? 15_000 : 30_000);
+    };
+    loop();
+    const onBack = () => document.visibilityState === 'visible' && pull();
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+    return () => {
+      stopped = true;
+      clearTimeout(handle);
+      window.removeEventListener('focus', onBack);
+      document.removeEventListener('visibilitychange', onBack);
+    };
+  }, [pull]);
 
   // A worker keeps ticking even when this tab is in the background
   // (the browser slows ordinary timers in hidden tabs to once a minute).
@@ -133,13 +196,13 @@ export function TimerHost() {
     if (canvasRef.current) drawCanvas(canvasRef.current, timer, now);
     if (pipRef.current) renderPip(pipRef.current, timer, now);
     if (isDone && !timer.ended) {
-      update({ ...timer, ended: true });
+      apply({ ...timer, ended: true });
       chime(audioRef.current);
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification("Hour's up", { body: timer.label, icon: '/icon.svg' });
       }
     }
-  }, [now, timer, remaining, isDone, update]);
+  }, [now, timer, remaining, isDone, apply]);
 
   const closeFloat = useCallback(() => {
     pipRef.current?.close();
@@ -147,6 +210,7 @@ export function TimerHost() {
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     setFloating(false);
   }, []);
+  closeFloatRef.current = closeFloat;
 
   const stop = useCallback(() => {
     update(null);

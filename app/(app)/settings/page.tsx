@@ -3,6 +3,7 @@ import { ImportButton } from '@/components/ImportButton';
 import { loadPlanner } from '@/lib/data';
 import { hasStorage } from '@/lib/docstore';
 import { addDays, todayKey } from '@/lib/time';
+import { timerBackend } from '@/lib/timerstore';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Settings · Studio Planner' };
@@ -13,6 +14,8 @@ export default async function SettingsPage() {
   const db = hasStorage();
   const hasToken = !!process.env.TODOIST_TOKEN;
   const calendars = (process.env.GCAL_ICS_URLS || '').split(',').filter((s) => s.trim()).length;
+  const feedKey = (process.env.TIMER_FEED_KEY || '').length >= 24;
+  const timerStore = timerBackend();
 
   return (
     <Shell data={data} active="settings" refreshHref="/settings">
@@ -66,10 +69,59 @@ export default async function SettingsPage() {
         )}
 
         <section className="set-card">
+          <h2>Menu bar timer (Mac)</h2>
+          <p>
+            Shows the Hourly builder&apos;s countdown in your Mac&apos;s menu bar, with +5 min and Stop. It uses SwiftBar, a free
+            menu bar app.
+          </p>
+          <ul className="status-list">
+            <li className={feedKey ? 'ok' : 'todo'}>{feedKey ? 'Private timer link is on' : 'TIMER_FEED_KEY is not set in Vercel yet'}</li>
+            <li className={timerStore !== 'blob' ? 'ok' : 'todo'}>
+              {timerStore === 'shared-cache'
+                ? 'Timer kept in the shared cache'
+                : timerStore === 'file'
+                  ? 'Timer kept in a local file'
+                  : 'Timer kept in Blob storage (uses its monthly allowance)'}
+            </li>
+          </ul>
+          <ol className="steps">
+            <li>
+              Install SwiftBar from{' '}
+              <a href="https://github.com/swiftbar/SwiftBar/releases/latest" target="_blank" rel="noreferrer">
+                its download page
+              </a>{' '}
+              (or run <code>brew install --cask swiftbar</code>) and open it.
+            </li>
+            <li>
+              When it asks for a plugin folder, choose <code>Documents/SwiftBar</code> (make the folder if it isn&apos;t there).
+            </li>
+            <li>
+              Download the plugin and move it into that folder.
+              {feedKey && (
+                <>
+                  {' '}
+                  <a className="btn" href="/api/menubar-plugin" download>
+                    Download plugin
+                  </a>
+                </>
+              )}
+            </li>
+            <li>
+              Let it run: in Terminal, paste <code>chmod +x ~/Documents/SwiftBar/planner-timer.1s.sh</code> and press Return.
+              Then choose Refresh All in SwiftBar&apos;s menu.
+            </li>
+          </ol>
+          <p className="muted">
+            The plugin holds a private key, so keep it to yourself. Timers you start in the Hourly builder appear within about
+            20 seconds.
+          </p>
+        </section>
+
+        <section className="set-card">
           <h2>Quick add</h2>
           <p>
             Press <kbd>Q</kbd> anywhere. Type naturally:{' '}
-            <code>Cover sketch tomorrow 2pm p1 #Hopewell for 2h</code>, <code>Send update to Scott every other day 9am</code>,{' '}
+            <code>Cover sketch tomorrow 2pm ! #Hopewell for 2h</code>, <code>Send update to Scott every other day 9am</code>,{' '}
             <code>Map notes dec 22 waiting #&quot;Immortal City&quot;</code>.
           </p>
         </section>
