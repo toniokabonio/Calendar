@@ -786,3 +786,39 @@ body.dragging .plan-quick-area { color: transparent; border-color: transparent; 
 .model-pick { border: 0; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .model-pick > span { font-weight: 600; font-size: 13px; }
 .model-pick label { display: flex; align-items: baseline; gap: 6px; font-size: 13px; cursor: pointer; }
+
+/* ---------- Meeting notes ---------- */
+.notes { max-width: 860px; }
+.notes-sub { margin: 6px 0 0; color: var(--ink-2); }
+.notes-empty { color: var(--ink-3); }
+.note-new { margin-bottom: 18px; }
+.notes-day { margin: 22px 0 8px; scroll-margin-top: 16px; }
+.notes-day h2 { font-size: 13px; font-weight: 650; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.notes-day-short { display: none; }
+.notes-today { background: var(--accent); color: #fff; border-radius: 5px; padding: 1px 6px; font-size: 10.5px; letter-spacing: 0; text-transform: none; }
+.note-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.note-card.editing { padding: 12px; }
+.note-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.note-head h3 { margin: 0; font-size: 15px; font-weight: 650; flex: 1; }
+.note-actions { display: flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: 12px; opacity: .55; }
+.note-card:hover .note-actions, .note-actions:focus-within { opacity: 1; }
+.note-actions > button:not(.btn) { background: none; border: 0; color: var(--ink-3); cursor: pointer; font-size: 14px; padding: 2px 5px; border-radius: 5px; }
+.note-actions > button:not(.btn):hover { background: var(--line-2); color: var(--ink); }
+.note-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.note-heading { font-weight: 650; font-size: 13px; margin: 10px 0 2px; padding-left: 9px; border-left: 3px solid var(--c); }
+.note-heading:first-child { margin-top: 0; }
+.note-line { position: relative; padding-left: calc(16px + var(--lvl, 0) * 20px); display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; line-height: 1.45; }
+.note-line::before { content: ''; position: absolute; left: calc(5px + var(--lvl, 0) * 20px); top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }
+.note-line.odd::before { background: none; border: 1px solid var(--ink-3); width: 4px; height: 4px; }
+.note-text { flex: 1 1 260px; min-width: 0; padding-top: 2px; }
+.note-line.done .note-text { color: var(--ink-3); text-decoration: line-through; }
+.note-done { color: #2f8f5b; text-decoration: none; display: inline-block; }
+.note-chip { flex: 0 1 300px; max-width: 300px; }
+.note-form { display: flex; flex-direction: column; gap: 8px; }
+.note-form-row { display: flex; gap: 8px; }
+.note-form input, .note-form textarea { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: #fff; color: var(--ink); }
+.note-title-input { flex: 1; font-weight: 600 !important; }
+.note-form textarea { width: 100%; resize: vertical; line-height: 1.5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.note-form-foot { display: flex; align-items: center; gap: 6px; }
+.day-notes { font-size: 10.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.day-notes:hover { color: var(--ink); text-decoration: underline; }

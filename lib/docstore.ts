@@ -55,6 +55,28 @@ export interface WorkLogRec {
   createdAt: string;
 }
 
+/** One line of meeting notes: a heading or a bullet (level 0 = top). */
+export interface NoteItemRec {
+  text: string;
+  level: number;
+  heading?: boolean;
+  /** A heading can name the project it's about (shown in its colour) */
+  projectId?: string | null;
+  /** The to-do or calendar chip made from this bullet */
+  taskId?: string | null;
+}
+
+/** Meeting notes, tied to the day they were added. */
+export interface NoteRec {
+  id: string;
+  /** Local date YYYY-MM-DD the notes belong to */
+  date: string;
+  title: string;
+  items: NoteItemRec[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Doc {
   version: 1;
   clients: ClientRec[];
@@ -68,6 +90,8 @@ export interface Doc {
   worklog?: WorkLogRec[];
   /** Every time a to-do was ticked off (repeating ones too), for the Heatmap */
   completions?: { taskId: string; projectId: string; at: string }[];
+  /** Meeting notes */
+  notes?: NoteRec[];
   lastBackup?: string;
   /** Set on the online copy when the planner moved to the Mac */
   movedAt?: string;

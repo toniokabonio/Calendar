@@ -13,7 +13,7 @@ export async function Shell({
   children,
 }: {
   data: PlannerData;
-  active: 'week' | 'plan' | 'board' | 'waiting' | 'load' | 'heat' | 'settings';
+  active: 'week' | 'plan' | 'board' | 'waiting' | 'notes' | 'load' | 'heat' | 'settings';
   refreshHref: string;
   children: React.ReactNode;
 }) {
@@ -60,6 +60,11 @@ export async function Shell({
             <span className="nav-ico" aria-hidden>⏳︎</span> Waiting
             {waitingCount > 0 && <span className="nav-count">{waitingCount}</span>}
           </Link>
+          {data.source === 'app' && (
+            <Link href="/notes" className={active === 'notes' ? 'on' : ''}>
+              <span className="nav-ico" aria-hidden>✎</span> Meeting notes
+            </Link>
+          )}
           <Link href="/load" className={active === 'load' ? 'on' : ''}>
             <span className="nav-ico" aria-hidden>▤</span> Workload
           </Link>

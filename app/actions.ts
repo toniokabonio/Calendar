@@ -97,6 +97,18 @@ export async function planLogAction(id: string, logged: boolean) {
   return guard(() => store.logPlanBlock(id, logged));
 }
 
+export async function noteAddAction(title: string, text: string, date?: string) {
+  return guard(() => store.addNote({ title, text, date }));
+}
+
+export async function noteUpdateAction(id: string, title: string, text: string) {
+  return guard(() => store.updateNote(id, { title, text }));
+}
+
+export async function noteRemoveAction(id: string) {
+  return guard(() => store.removeNote(id));
+}
+
 export async function worklogAddAction(projectId: string, text: string) {
   return guard(() => store.addWorkLog(projectId, text));
 }

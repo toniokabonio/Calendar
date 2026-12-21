@@ -1,9 +1,10 @@
 import 'server-only';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { Client, PlannerData, Priority, SectionKind, SubProject, Task, WorkLogEntry } from './model';
+import type { Client, MeetingNote, PlannerData, Priority, SectionKind, SubProject, Task, WorkLogEntry } from './model';
 import type { HeatEvent } from './heat';
-import { mutate, newId, readDoc, type Doc, type TaskRec } from './docstore';
+import { mutate, newId, readDoc, type Doc, type NoteItemRec, type TaskRec } from './docstore';
+import { noteToText, parseNoteText, parseTime, relink, type NoteLine } from './notes';
 import { nextDue, parseRule } from './recurrence';
 import { todayKey, zoned } from './time';
 import { clientColor } from './colors';
@@ -76,7 +77,8 @@ export async function loadStore() {
   const worklog: WorkLogEntry[] = (doc.worklog ?? [])
     .map(({ id, projectId, at, text }) => ({ id, projectId, at, text }))
     .sort((a, b) => b.at.localeCompare(a.at));
-  return { ...viewOf(doc), worklog, eventNotes: doc.eventNotes ?? {}, movedAt: doc.movedAt };
+  const noteDays = [...new Set((doc.notes ?? []).map((n) => n.date))];
+  return { ...viewOf(doc), worklog, noteDays, eventNotes: doc.eventNotes ?? {}, movedAt: doc.movedAt };
 }
 
 /** Saves (or clears, when empty) your note on a calendar event. */
@@ -159,33 +161,37 @@ function findTask(doc: Doc, id: string): TaskRec {
 }
 
 export async function createTask(input: TaskInput): Promise<string> {
+  if (!input.title.trim()) throw new Error('A task needs a title');
+  return mutate((doc) => insertTask(doc, input));
+}
+
+/** Adds a task to the document (inside a change that saves it). */
+function insertTask(doc: Doc, input: TaskInput): string {
   const title = input.title.trim();
   if (!title) throw new Error('A task needs a title');
-  return mutate((doc) => {
-    const where = resolveContainer(doc, input.projectId);
-    const now = new Date().toISOString();
-    const id = newId('t');
-    doc.tasks.push({
-      id,
-      ...where,
-      parentId: input.parentId ?? null,
-      title,
-      notes: input.notes?.trim() || null,
-      section: input.section ?? 'todo',
-      priority: input.priority ?? 4,
-      flagged: !!input.flagged,
-      dueDate: input.dueDate || null,
-      dueMinutes: input.dueMinutes ?? null,
-      durationMinutes: input.durationMinutes ?? null,
-      recurrence: input.recurrence?.trim() || null,
-      sort: Math.max(0, ...doc.tasks.map((t) => t.sort)) + 1,
-      completedAt: null,
-      waitingSince: input.section === 'waiting' ? todayKey() : null,
-      createdAt: now,
-      updatedAt: now,
-    });
-    return id;
+  const where = resolveContainer(doc, input.projectId);
+  const now = new Date().toISOString();
+  const id = newId('t');
+  doc.tasks.push({
+    id,
+    ...where,
+    parentId: input.parentId ?? null,
+    title,
+    notes: input.notes?.trim() || null,
+    section: input.section ?? 'todo',
+    priority: input.priority ?? 4,
+    flagged: !!input.flagged,
+    dueDate: input.dueDate || null,
+    dueMinutes: input.dueMinutes ?? null,
+    durationMinutes: input.durationMinutes ?? null,
+    recurrence: input.recurrence?.trim() || null,
+    sort: Math.max(0, ...doc.tasks.map((t) => t.sort)) + 1,
+    completedAt: null,
+    waitingSince: input.section === 'waiting' ? todayKey() : null,
+    createdAt: now,
+    updatedAt: now,
   });
+  return id;
 }
 
 export async function updateTask(id: string, input: Partial<TaskInput>): Promise<void> {
@@ -508,7 +514,7 @@ export function resolveProject(doc: Doc, ref: { projectId?: string; project?: st
 }
 
 interface InboxItem {
-  type?: 'worklog' | 'task';
+  type?: 'worklog' | 'task' | 'note';
   projectId?: string;
   project?: string;
   client?: string;
@@ -521,6 +527,9 @@ interface InboxItem {
   dueDate?: string;
   notes?: string;
   flagged?: boolean;
+  /** note */
+  date?: string;
+  items?: NoteItemInput[];
 }
 
 /**
@@ -529,6 +538,7 @@ interface InboxItem {
  * Each file is one JSON request:
  *   {"type":"worklog","project":"Hopewell","client":"Eerie Games","text":"…","at":"2026-12-19T19:59:00Z"}
  *   {"type":"task","project":"Eclipse","client":"Stillfleet Studio","title":"…","section":"todo","dueDate":"2026-12-22"}
+ *   {"type":"note","date":"2026-12-21","title":"…","items":[…]}  (meeting notes: see NoteItemInput)
  * ("projectId" works instead of project/client; "at", "section", "dueDate",
  * "notes", "flagged" are optional). Done files are deleted; ones that can't be
  * used move to inbox/failed with the reason beside them.
@@ -552,6 +562,12 @@ async function runInbox(dir: string): Promise<number> {
     if (!(await fs.rename(file, taken).then(() => true, () => false))) continue;
     try {
       const item = JSON.parse(await fs.readFile(taken, 'utf8')) as InboxItem;
+      if (item.type === 'note') {
+        await addNoteWithTasks({ date: item.date, title: item.title, items: item.items ?? [] });
+        await fs.unlink(taken);
+        applied++;
+        continue;
+      }
       const projectId = resolveProject(await readDoc(), item);
       if (item.type === 'worklog') await addWorkLog(projectId, String(item.text ?? ''), item.at);
       else if (item.type === 'task') {
@@ -573,6 +589,153 @@ async function runInbox(dir: string): Promise<number> {
     }
   }
   return applied;
+}
+
+// ---------- Meeting notes ----------
+
+const dateKey = (s: string | undefined) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined);
+const noteTitle = (t: string | undefined) => (t ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Meeting notes';
+
+/** Lines from the text box, keeping only links that still point somewhere. */
+function cleanLines(doc: Doc, lines: NoteLine[]): NoteItemRec[] {
+  const taskIds = new Set(doc.tasks.map((t) => t.id));
+  return lines.map((l) => ({
+    text: l.text,
+    level: l.heading ? 0 : l.level,
+    ...(l.heading ? { heading: true } : {}),
+    ...(l.projectId && projectExists(doc, l.projectId) ? { projectId: l.projectId } : {}),
+    ...(l.taskId && taskIds.has(l.taskId) ? { taskId: l.taskId } : {}),
+  }));
+}
+
+/** New notes from the text box, on the given day (today unless said otherwise). */
+export async function addNote(input: { date?: string; title?: string; text: string }): Promise<string> {
+  const lines = parseNoteText(input.text);
+  if (!lines.length) throw new Error('Write a few bullets first.');
+  return mutate((doc) => {
+    const now = new Date().toISOString();
+    const id = newId('note');
+    (doc.notes ??= []).push({ id, date: dateKey(input.date) ?? todayKey(), title: noteTitle(input.title), items: cleanLines(doc, lines), createdAt: now, updatedAt: now });
+    return id;
+  });
+}
+
+/** Edits notes. Bullets whose words didn't change keep their to-dos. */
+export async function updateNote(id: string, input: { title?: string; text?: string }): Promise<void> {
+  const lines = input.text === undefined ? undefined : parseNoteText(input.text);
+  if (lines && !lines.length) throw new Error('Notes need at least one line (or delete them).');
+  await mutate((doc) => {
+    const note = doc.notes?.find((n) => n.id === id);
+    if (!note) throw new Error('Those notes were already deleted.');
+    if (input.title !== undefined) note.title = noteTitle(input.title);
+    if (lines) note.items = cleanLines(doc, relink(note.items, lines));
+    note.updatedAt = new Date().toISOString();
+  });
+}
+
+/** Deletes notes. To-dos made from them stay. */
+export async function removeNote(id: string): Promise<void> {
+  await mutate((doc) => {
+    doc.notes = (doc.notes ?? []).filter((n) => n.id !== id);
+  });
+}
+
+/** All notes, newest day first, with where each linked to-do stands. */
+export async function listNotes(): Promise<MeetingNote[]> {
+  const doc = await readDoc();
+  const tasks = new Map(doc.tasks.map((t) => [t.id, t]));
+  return [...(doc.notes ?? [])]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+    .map((n) => ({
+      id: n.id,
+      date: n.date,
+      title: n.title,
+      createdAt: n.createdAt,
+      text: noteToText(n.items),
+      items: n.items.map((it) => {
+        const t = it.taskId ? tasks.get(it.taskId) : undefined;
+        return {
+          text: it.text,
+          level: it.level,
+          heading: !!it.heading,
+          projectId: it.projectId ?? undefined,
+          taskId: t ? t.id : undefined,
+          taskDone: t ? !!t.completedAt : undefined,
+        };
+      }),
+    }));
+}
+
+/**
+ * One line of meeting notes as Claude sends it. A line with "task" also becomes
+ * a to-do; with a dueDate (and a time) it shows on the calendar.
+ */
+export interface NoteItemInput {
+  text: string;
+  level?: number;
+  heading?: boolean;
+  /** For a heading: the project it's about (and the default for to-dos under it) */
+  project?: string;
+  client?: string;
+  task?: {
+    title?: string;
+    project?: string;
+    client?: string;
+    section?: 'todo' | 'waiting';
+    dueDate?: string;
+    /** "11:30", "2pm"… */
+    time?: string;
+    durationMinutes?: number;
+    flagged?: boolean;
+    notes?: string;
+  };
+}
+
+/** Notes plus the to-dos made from them, saved together (all or nothing). */
+export async function addNoteWithTasks(input: { date?: string; title?: string; items: NoteItemInput[] }): Promise<string> {
+  if (!Array.isArray(input.items) || !input.items.length) throw new Error('The notes have no lines.');
+  return mutate((doc) => {
+    const date = dateKey(input.date) ?? todayKey();
+    const title = noteTitle(input.title);
+    const inbox = doc.clients.find((c) => c.name.toLowerCase() === 'inbox')?.id;
+    let headingProject: string | undefined;
+    const items: NoteItemRec[] = [];
+    for (const raw of input.items.slice(0, 300)) {
+      const text = String(raw.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+      if (!text) continue;
+      if (raw.heading) {
+        headingProject = raw.project ? resolveProject(doc, { project: raw.project, client: raw.client }) : undefined;
+        items.push({ text, level: 0, heading: true, ...(headingProject ? { projectId: headingProject } : {}) });
+        continue;
+      }
+      const item: NoteItemRec = { text, level: Math.max(0, Math.min(4, Math.floor(Number(raw.level) || 0))) };
+      const t = raw.task;
+      if (t) {
+        const projectId = t.project ? resolveProject(doc, { project: t.project, client: t.client }) : headingProject ?? inbox;
+        if (!projectId) throw new Error(`No project for "${text}".`);
+        const due = dateKey(t.dueDate);
+        const minutes = due ? parseTime(t.time) : undefined;
+        if (t.time && due && minutes === undefined) throw new Error(`Couldn't read the time "${t.time}".`);
+        const from = `From meeting notes (${date}): ${title}`;
+        item.taskId = insertTask(doc, {
+          title: String(t.title ?? text),
+          projectId,
+          section: t.section === 'waiting' ? 'waiting' : 'todo',
+          dueDate: due ?? null,
+          dueMinutes: minutes ?? null,
+          durationMinutes: minutes !== undefined && t.durationMinutes ? Math.max(5, Math.min(720, Math.round(t.durationMinutes))) : null,
+          flagged: !!t.flagged,
+          notes: t.notes ? `${String(t.notes).trim()}\n\n${from}` : from,
+        });
+      }
+      items.push(item);
+    }
+    if (!items.length) throw new Error('The notes have no lines.');
+    const now = new Date().toISOString();
+    const id = newId('note');
+    (doc.notes ??= []).push({ id, date, title, items, createdAt: now, updatedAt: now });
+    return id;
+  });
 }
 
 // ---------- Heatmap ----------

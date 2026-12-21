@@ -80,6 +80,7 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
   const weekEnd = days[6];
   const clientById = new Map(data.clients.map((c) => [c.id, c]));
   const projectById = new Map(data.projects.map((p) => [p.id, p]));
+  const noteDays = new Set(data.noteDays ?? []);
 
   const inWeek = data.tasks.filter((t) => t.dueDate && t.dueDate >= weekStart && t.dueDate <= weekEnd);
   const overdue = data.tasks
@@ -171,6 +172,11 @@ export function WeekView({ data, weekStart, rolling = false }: { data: PlannerDa
               <div key={d} className={`day-head ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}`}>
                 <span className="dow">{l.dow}</span>
                 <span className="dnum">{l.day}</span>
+                {noteDays.has(d) && (
+                  <Link href={`/notes#d-${d}`} className="day-notes" title="Meeting notes from this day">
+                    ✎ Notes
+                  </Link>
+                )}
                 <span className="load" title={`${load} items`}>
                   {Array.from({ length: Math.min(load, 8) }, (_, i) => (
                     <i key={i} />

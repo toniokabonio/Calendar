@@ -79,12 +79,34 @@ export interface WorkLogEntry {
   text: string;
 }
 
+/** Meeting notes for the Meeting notes tab. */
+export interface MeetingNote {
+  id: string;
+  /** The day they belong to (YYYY-MM-DD) */
+  date: string;
+  title: string;
+  createdAt: string;
+  /** As text, for editing */
+  text: string;
+  items: {
+    text: string;
+    level: number;
+    heading: boolean;
+    projectId?: string;
+    /** The to-do made from this line, while it exists */
+    taskId?: string;
+    taskDone?: boolean;
+  }[];
+}
+
 export interface PlannerData {
   clients: Client[];
   projects: SubProject[];
   tasks: Task[];
   /** Work log entries, newest first (only when tasks live in the app) */
   worklog?: WorkLogEntry[];
+  /** Days that have meeting notes */
+  noteDays?: string[];
   events: CalEvent[];
   /** 'app' = the app's own storage (editable); 'live' = read from Todoist; 'demo' = sample data */
   source: 'app' | 'live' | 'demo';
